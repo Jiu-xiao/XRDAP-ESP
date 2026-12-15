@@ -35,20 +35,41 @@ void GptimerTick::Start(uint32_t period_us)
   {
     return;
   }
+  if (timer_started_)
+  {
+    (void)gptimer_stop(timer_);
+    timer_started_ = false;
+  }
+#if CONFIG_IDF_TARGET_ESP32S3
+  if (period_us > 0U && period_us <= kSpinMaxPeriodUs)
+  {
+    period_us_ = period_us;
+    period_cyc_ = period_us * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+    next_deadline_cyc_ = esp_cpu_get_cycle_count() + period_cyc_;
+    spin_mode_ = true;
+    return;
+  }
+#endif
+  spin_mode_ = false;
   gptimer_alarm_config_t alarm = {};
   period_us_ = period_us;
   alarm.alarm_count = period_us;
   alarm.reload_count = 0U;
   gptimer_set_raw_count(timer_, 0U);
   gptimer_set_alarm_action(timer_, &alarm);
-  gptimer_start(timer_);
+  if (gptimer_start(timer_) == ESP_OK)
+  {
+    timer_started_ = true;
+  }
 }
 
 void GptimerTick::Stop()
 {
-  if (timer_ != nullptr)
+  spin_mode_ = false;
+  if (timer_ != nullptr && timer_started_)
   {
-    gptimer_stop(timer_);
+    (void)gptimer_stop(timer_);
+    timer_started_ = false;
   }
 }
 

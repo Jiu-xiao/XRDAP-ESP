@@ -49,4 +49,8 @@ WifiSettings& WifiStaSettings();
 /// 读取连接阶段；不读 NVS，适合周期性查询，可在任意任务调用 / Read the link stage; does
 /// not touch NVS, so it is cheap to poll; callable from any task.
 WifiLink WifiStaGetLink();
+
+/// Disable Wi-Fi STA reconnect handling and stop STA if initialized (used when raw radio
+/// mode takes over esp_wifi).
+void WifiStaDeactivate();
 }  // namespace XrDap

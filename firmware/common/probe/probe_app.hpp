@@ -68,7 +68,8 @@ bool StartExecutionTask(ProbeCore<DapT>& probe, int core, unsigned priority)
                tick.Create();
                for (;;)
                {
-                 core.exec.Run(tick, UINT32_MAX);
+                 (void)tick.PollSpinTick();
+                 core.exec.Run(tick, tick.SpinActive() ? 0U : UINT32_MAX);
                }
              },
              "dap", Config::kDapStack, &probe, priority, nullptr, core) == pdPASS;

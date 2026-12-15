@@ -106,6 +106,10 @@ class HoldDetector
 
   /// 按键是否正被按住 / Whether the button is being held.
   bool Held() const { return held_ms_ > 0U; }
+  /// 当前已连续按住的毫秒数 / Current continuous hold time in ms.
+  uint32_t HeldMs() const { return held_ms_; }
+  /// 设定的长按阈值 / Configured hold threshold in ms.
+  uint32_t HoldMs() const { return hold_ms_; }
 
  private:
   uint32_t hold_ms_;

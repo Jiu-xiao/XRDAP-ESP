@@ -25,3 +25,33 @@ TEST(TimerCounterPasses32BitMicroseconds)
   CHECK(a.elapsed_ticks == 11U);
   CHECK(a.next_alarm == alarm + 11000U);
 }
+
+TEST(TimerEdgeBoundaryAndUnsignedWraparoundMatchBaseline)
+{
+  auto ref = [](uint64_t alarm, uint64_t now, uint32_t period) -> XrDap::TimerDeadline
+  {
+    const uint64_t delay = now - alarm;
+    const uint64_t elapsed = 1U + delay / period;
+    return {static_cast<uint32_t>(elapsed), alarm + elapsed * period};
+  };
+  const struct
+  {
+    uint64_t alarm;
+    uint64_t now;
+    uint32_t period;
+  } cases[] = {
+      {1000ULL, 1034ULL, 35U},
+      {1000ULL, 1035ULL, 35U},
+      {1000ULL, 1000ULL + (1ULL << 32) * 35ULL - 1ULL, 35U},
+      {1000ULL, 1000ULL + (1ULL << 32) * 35ULL, 35U},
+      {UINT64_MAX - 10ULL, 5ULL, 35U},
+      {UINT64_MAX - 10ULL, UINT64_MAX - 11ULL, 35U},
+  };
+  for (const auto& c : cases)
+  {
+    const auto got = XrDap::AdvanceTimerDeadline(c.alarm, c.now, c.period);
+    const auto exp = ref(c.alarm, c.now, c.period);
+    CHECK(got.elapsed_ticks == exp.elapsed_ticks);
+    CHECK(got.next_alarm == exp.next_alarm);
+  }
+}

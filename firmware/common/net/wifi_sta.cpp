@@ -23,6 +23,7 @@ namespace
 constexpr EventBits_t kGotIp = BIT0;
 EventGroupHandle_t s_events = nullptr;
 std::atomic<bool> s_started{false};
+std::atomic<bool> s_deactivated{false};
 // WifiStaInitStorage 在别的任务启动前写一次 / Written once by WifiStaInitStorage before
 // other tasks start.
 bool s_storage_repaired = false;
@@ -176,6 +177,10 @@ class NvsWifiSettings final : public WifiSettings
 
 void OnEvent(void*, esp_event_base_t base, int32_t id, void*)
 {
+  if (s_deactivated.load(std::memory_order_acquire))
+  {
+    return;
+  }
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)
   {
     esp_wifi_connect();
@@ -263,6 +268,18 @@ WifiLink WifiStaGetLink()
     return WifiLink::OFF;
   }
   return (xEventGroupGetBits(s_events) & kGotIp) != 0 ? WifiLink::UP : WifiLink::JOINING;
+}
+
+void WifiStaDeactivate()
+{
+  s_deactivated.store(true, std::memory_order_release);
+  s_started = false;
+  wifi_mode_t mode = WIFI_MODE_NULL;
+  if (esp_wifi_get_mode(&mode) == ESP_OK)
+  {
+    (void)esp_wifi_disconnect();
+    (void)esp_wifi_stop();
+  }
 }
 
 }  // namespace XrDap

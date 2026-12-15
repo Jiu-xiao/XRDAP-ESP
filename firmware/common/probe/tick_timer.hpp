@@ -13,6 +13,9 @@
 #include <cstdint>
 
 #include "driver/gptimer.h"
+#include "esp_attr.h"
+#include "esp_cpu.h"
+#include "sdkconfig.h"
 #include "xrdap/vendor/dap_vendor.hpp"
 
 namespace XrDap
@@ -21,6 +24,10 @@ namespace XrDap
 class GptimerTick final : public Vendor::TickTimer
 {
  public:
+#if CONFIG_IDF_TARGET_ESP32S3
+  static constexpr uint32_t kSpinMaxPeriodUs = 200U;
+#endif
+
   explicit GptimerTick(DapVendor& vendor) : vendor_(vendor) {}
 
   /// 在执行任务里调用一次，中断因此分配在这个任务所在的核上 / Called once in the
@@ -32,6 +39,39 @@ class GptimerTick final : public Vendor::TickTimer
   void Start(uint32_t period_us) override;
   void Stop() override;
 
+  bool SpinActive() const
+  {
+#if CONFIG_IDF_TARGET_ESP32S3
+    return spin_mode_;
+#else
+    return false;
+#endif
+  }
+
+  bool IRAM_ATTR PollSpinTick()
+  {
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (!spin_mode_)
+    {
+      return false;
+    }
+    const uint32_t now = esp_cpu_get_cycle_count();
+    const int32_t late = static_cast<int32_t>(now - next_deadline_cyc_);
+    if (late < 0)
+    {
+      return false;
+    }
+    const uint32_t u_late = static_cast<uint32_t>(late);
+    const uint32_t elapsed =
+        (u_late >= period_cyc_) ? (1U + u_late / period_cyc_) : 1U;
+    next_deadline_cyc_ += elapsed * period_cyc_;
+    vendor_.OnTickPoll(elapsed);
+    return true;
+#else
+    return false;
+#endif
+  }
+
  private:
   static bool OnAlarm(gptimer_handle_t timer, const gptimer_alarm_event_data_t* event,
                       void* ctx);
@@ -39,6 +79,12 @@ class GptimerTick final : public Vendor::TickTimer
   DapVendor& vendor_;
   gptimer_handle_t timer_ = nullptr;
   uint32_t period_us_ = 0U;
+  bool timer_started_ = false;
+  bool spin_mode_ = false;
+#if CONFIG_IDF_TARGET_ESP32S3
+  uint32_t period_cyc_ = 0U;
+  uint32_t next_deadline_cyc_ = 0U;
+#endif
 };
 
 }  // namespace XrDap

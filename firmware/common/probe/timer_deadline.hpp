@@ -19,6 +19,10 @@ struct TimerDeadline
 inline TimerDeadline AdvanceTimerDeadline(uint64_t alarm, uint64_t now, uint32_t period)
 {
   const uint64_t delay = now - alarm;
+  if (delay < period)
+  {
+    return {1U, alarm + period};
+  }
   const uint64_t elapsed = 1U + delay / period;
   return {static_cast<uint32_t>(elapsed), alarm + elapsed * period};
 }
