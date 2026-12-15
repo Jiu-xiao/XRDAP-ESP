@@ -27,17 +27,17 @@ constexpr int kSwclkGpio = 5;
 /// SWDIO 引脚 / SWDIO pin.
 constexpr int kSwdioGpio = 4;
 
-/// libxr SwdGeneralGPIO 的时序（CPU 周期 ×10）：带延时时每个 SWCLK 周期 a + b·N。
+/// libxr SwdGeneralGPIO 的时序（CPU 周期）：带延时时每个 SWCLK 周期 a + b·N。
 /// b = 8.0 是一次延时循环的 4 个周期，a 是各路径的平均固定开销。c 设为 0，不用无延时
 /// 路径：无延时时读一位在 SWCLK 拉低后紧接着采 SWDIO，离上一个上升沿太近，目标还没送出
 /// 新的一位，会读到上一位。N = 1 在采样前多等一小段时间，读数正确，是最快的一档 /
-/// Timing of libxr's SwdGeneralGPIO (CPU cycles x10): a + b*N per SWCLK period with
+/// Timing of libxr's SwdGeneralGPIO (CPU cycles): a + b*N per SWCLK period with
 /// delay. b = 8.0 is the 4 cycles of one delay-loop iteration and a is the mean fixed
 /// cost of the paths. c is 0, so the path without delay is never used: there a read
 /// samples SWDIO right after pulling SWCLK low, too soon after the previous rising edge
 /// for the target to drive the new bit, so the previous bit is read. N = 1 waits a little
 /// longer before sampling and reads correctly; it is the fastest step.
-inline constexpr LibXR::Debug::SwdGpioTiming kSwdTiming{80, 247, 0};
+inline constexpr LibXR::Debug::SwdGpioTiming kSwdTiming{8.0f, 24.7f, 0.0f};
 
 /// 所有任务所在的核（C3 为单核）/ Core running every task (the C3 is single-core).
 constexpr int kCore = 0;

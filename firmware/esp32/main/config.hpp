@@ -30,14 +30,14 @@ constexpr int kSwdioGpio = 19;
 
 /// 传统 ESP32 的 GPIO 读写走外设总线，比 S3 的专用 GPIO 慢得多 / GPIO access on the
 /// classic ESP32 goes over the peripheral bus, much slower than the S3's dedicated GPIO.
-/// libxr SwdGeneralGPIO 的时序（CPU 周期 ×10）：带延时时每个 SWCLK 周期 a + b·N，不带延时
+/// libxr SwdGeneralGPIO 的时序（CPU 周期）：带延时时每个 SWCLK 周期 a + b·N，不带延时
 /// c。b = 10.0 是一次延时循环的 5 个周期，a 是各路径的平均固定开销；c 取不带延时时最短的
 /// 一条路径，所以选无延时路径时任何路径都不会比请求的时钟快 / Timing of libxr's
-/// SwdGeneralGPIO (CPU cycles x10): a + b*N per SWCLK period with delay, c without. b =
+/// SwdGeneralGPIO (CPU cycles): a + b*N per SWCLK period with delay, c without. b =
 /// 10.0 is the 5 cycles of one delay-loop iteration and a is the mean fixed cost of the
 /// paths; c is the shortest path without delay, so the no-delay path is never faster than
 /// the request on any path.
-inline constexpr LibXR::Debug::SwdGpioTiming kSwdTiming{100, 289, 350};
+inline constexpr LibXR::Debug::SwdGpioTiming kSwdTiming{10.0f, 28.9f, 35.0f};
 
 /// 执行任务所在的核，核上只有它 / Core of the execution task, which runs alone there.
 constexpr int kSwdCore = 1;

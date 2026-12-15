@@ -63,11 +63,12 @@ class DapTcpServer
   struct TcpExec
   {
     ExecT& exec;
+    uint32_t link_token = 0U;
 
     int ExecuteExternal(const uint8_t* req, uint16_t len, uint8_t* resp, uint16_t cap,
                         uint16_t& out)
     {
-      exec.Execute(Transport::TCP, req, len, resp, cap, out);
+      exec.Execute(Transport::TCP, req, len, resp, cap, out, &link_token);
       return 0;
     }
 
@@ -129,6 +130,7 @@ class DapTcpServer
 
   void Connected()
   {
+    exec_.link_token = 0U;
     if (client_ != nullptr)
     {
       client_->store(true);
@@ -139,7 +141,8 @@ class DapTcpServer
   // DAP connection is on TCP it lapses and sampling stops with it.
   void Disconnected()
   {
-    exec_.exec.LinkLost(Transport::TCP);
+    exec_.exec.LinkLost(Transport::TCP, exec_.link_token);
+    exec_.link_token = 0U;
     if (client_ != nullptr)
     {
       client_->store(false);

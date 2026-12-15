@@ -19,10 +19,12 @@ namespace XrDap
 /// @param chip 写入 TXT 的芯片名，例如 "esp32c3"，需长期有效 / Chip name for the TXT
 ///        record, e.g. "esp32c3"; must stay valid.
 /// @param port TCP DAP 端口 / TCP DAP port.
+/// @param uart_port Wi-Fi Raw TCP 串口透传端口（0 表示不广播）/ Raw TCP UART port (0 to
+///        omit uart_port TXT).
 /// @note 在 Wi-Fi 协议栈启动后调用一次，拿到 IP 后才开始应答 / Call once after the Wi-Fi
 ///       stack is up; answers begin once an IP is obtained.
 /// @return 失败时返回 false；探针仍可按 IP 使用 / False on failure; the probe can still
 ///         be reached by IP.
-bool MdnsStart(const char* chip, uint16_t port);
+bool MdnsStart(const char* chip, uint16_t port, uint16_t uart_port = 0U);
 
 }  // namespace XrDap

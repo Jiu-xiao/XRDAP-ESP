@@ -34,8 +34,10 @@ add_executable(xrdap_esp_tests
     test_link_state.cpp
     test_timer_deadline.cpp
     test_serial_mux.cpp
+    test_uart_router.cpp
     ${COMMON}/console/console_core.cpp
-    ${COMMON}/net/wifi_command.cpp)
+    ${COMMON}/net/wifi_command.cpp
+    ${COMMON}/probe/control_handler.cpp)
 target_include_directories(xrdap_esp_tests PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${COMMON}/console
@@ -62,4 +64,15 @@ if(UNIX)
   target_compile_options(xrdap_socket_tests PRIVATE -Wall -Wextra -Werror)
   add_test(NAME xrdap_socket_tests COMMAND xrdap_socket_tests)
   set_tests_properties(xrdap_socket_tests PROPERTIES TIMEOUT 15)
+
+  add_executable(xrdap_uart_tcp_tests test_uart_tcp.cpp)
+  target_include_directories(xrdap_uart_tcp_tests PRIVATE
+      "${CMAKE_CURRENT_LIST_DIR}/posix"
+      "${COMMON}/net"
+      "${COMMON}/serial"
+      "${CORE}")
+  target_link_libraries(xrdap_uart_tcp_tests PRIVATE xr pthread)
+  target_compile_options(xrdap_uart_tcp_tests PRIVATE -Wall -Wextra -Werror)
+  add_test(NAME xrdap_uart_tcp_tests COMMAND xrdap_uart_tcp_tests)
+  set_tests_properties(xrdap_uart_tcp_tests PROPERTIES TIMEOUT 15)
 endif()

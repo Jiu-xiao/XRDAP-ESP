@@ -44,7 +44,7 @@ using Response = LibXR::Debug::SwdProtocol::Response;
 using Ack = LibXR::Debug::SwdProtocol::Ack;
 
 using LibXR::Debug::SwdProtocol::DecodeAck;
-using LibXR::Debug::SwdProtocol::MakeRequest;
+using LibXR::Debug::SwdProtocol::EncodeRequest;
 
 inline uint32_t Now() { return esp_cpu_get_cycle_count(); }
 
@@ -170,7 +170,7 @@ inline __attribute__((always_inline)) LibXR::ErrorCode XferBody(const SwdFastPin
   resp.parity_ok = true;
 
   pins.swdio->SetOutputEnable(true);
-  WriteBits<N, 8, 0>(MakeRequest(req), dm, cm, 0U);
+  WriteBits<N, 8, 0>(EncodeRequest(req), dm, cm, 0U);
 
   // 释放 SWDIO：换向时钟 + 3 位 ACK（acc 的位 0 是换向时钟，位 1 到 3 是 ACK）/ Release
   // SWDIO: turnaround clock + 3 ACK bits (bit 0 of acc is the turnaround, bits 1 to 3 the
@@ -310,11 +310,11 @@ constexpr Level kLevels[kSwdFastLevels] = {
 #else
     {&Xfer<3>, &MeasureHalfX16<3>},   {&Xfer<4>, &MeasureHalfX16<4>},
 #endif
-    {&Xfer<5>, &MeasureHalfX16<5>},   {&Xfer<6>, &MeasureHalfX16<6>},
-    {&Xfer<7>, &MeasureHalfX16<7>},   {&Xfer<8>, &MeasureHalfX16<8>},
-    {&Xfer<9>, &MeasureHalfX16<9>},   {&XferIram, &MeasureHalfX16<kIramLevelN>},
-    {&Xfer<11>, &MeasureHalfX16<11>}, {&Xfer<12>, &MeasureHalfX16<12>},
-    {&Xfer<14>, &MeasureHalfX16<14>}, {&Xfer<16>, &MeasureHalfX16<16>},
+    {&Xfer<5>, &MeasureHalfX16<5>},       {&Xfer<6>, &MeasureHalfX16<6>},
+    {&Xfer<7>, &MeasureHalfX16<7>},       {&Xfer<8>, &MeasureHalfX16<8>},
+    {&Xfer<9>, &MeasureHalfX16<9>},       {&XferIram, &MeasureHalfX16<kIramLevelN>},
+    {&Xfer<11>, &MeasureHalfX16<11>},     {&Xfer<12>, &MeasureHalfX16<12>},
+    {&Xfer<14>, &MeasureHalfX16<14>},     {&Xfer<16>, &MeasureHalfX16<16>},
 };
 }  // namespace
 

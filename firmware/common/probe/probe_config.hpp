@@ -21,8 +21,14 @@ constexpr uint8_t kDapPacketCount = 4;
 
 /// OpenOCD TCP 后端的端口 / Port of the OpenOCD TCP backend.
 constexpr uint16_t kTcpPort = 3241;
+/// Wi-Fi Raw TCP 串口透传端口 / Port of the Wi-Fi Raw TCP UART passthrough server.
+constexpr uint16_t kUartTcpPort = 3242;
 /// TCP 服务任务的优先级 / Priority of the TCP server task.
 constexpr unsigned kNetPriority = 10;
+/// Wi-Fi Raw TCP 串口透传任务的优先级 / Priority of the Wi-Fi Raw TCP UART task.
+constexpr unsigned kUartTcpPriority = 9;
+/// 目标串口路由任务的优先级 / Priority of the target UART router task.
+constexpr unsigned kUartRouterPriority = 8;
 /// 开机时等 Wi-Fi 拿到 IP 的最长时间；超时后 Wi-Fi 在后台继续重连 / Longest wait for a
 /// Wi-Fi IP at boot; after it Wi-Fi keeps reconnecting in the background.
 constexpr uint32_t kWifiWaitMs = 20000;
@@ -34,6 +40,10 @@ constexpr unsigned kConsolePriority = 4;
 // internal RAM, so task stacks are one step smaller.
 /// TCP 服务任务的栈 / Stack of the TCP server task.
 constexpr uint32_t kNetStack = 6144;
+/// Wi-Fi Raw TCP 串口透传任务的栈 / Stack of the Wi-Fi Raw TCP UART server task.
+constexpr uint32_t kUartTcpStack = 3584;
+/// 目标串口路由任务的栈 / Stack of the target UART router task.
+constexpr uint32_t kUartRouterStack = 2560;
 /// 执行任务的栈（USB 命令、别的链路投来的请求和采样）/ Stack of the execution task (USB
 /// commands, requests posted by other links, and sampling).
 constexpr uint32_t kDapStack = 6144;
@@ -42,6 +52,10 @@ constexpr uint32_t kConsoleStack = 4096;
 #else
 /// TCP 服务任务的栈 / Stack of the TCP server task.
 constexpr uint32_t kNetStack = 12288;
+/// Wi-Fi Raw TCP 串口透传任务的栈 / Stack of the Wi-Fi Raw TCP UART server task.
+constexpr uint32_t kUartTcpStack = 4096;
+/// 目标串口路由任务的栈 / Stack of the target UART router task.
+constexpr uint32_t kUartRouterStack = 3072;
 /// 执行任务的栈（USB 命令、别的链路投来的请求和采样）/ Stack of the execution task (USB
 /// commands, requests posted by other links, and sampling).
 constexpr uint32_t kDapStack = 8192;

@@ -16,7 +16,10 @@
 #include <atomic>
 #include <cstdint>
 
+#include "control_handler.hpp"
 #include "dap_tcp.hpp"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "mdns_service.hpp"
 #include "probe_config.hpp"
 #include "probe_info.hpp"
@@ -75,8 +78,27 @@ bool StartExecutionTask(ProbeCore<DapT>& probe, int core, unsigned priority)
              "dap", Config::kDapStack, &probe, priority, nullptr, core) == pdPASS;
 }
 
-/// @brief 设置 DAP_Info 身份，挂上 0x86 Wi-Fi 命令，启动执行任务 / Set the DAP_Info
-///        identity, attach the 0x86 Wi-Fi command and start the execution task.
+/// @brief 填充芯片通用的堆/运行时间/采样/Wi-Fi 诊断快照 / Populate common ESP diagnostics
+///        snapshot (heap, uptime, sampling, Wi-Fi state).
+inline void FillBaseDiagInfo(const DapVendor& vendor, bool wifi_mode,
+                             Control::DiagInfo& info)
+{
+  constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  info.free_heap = static_cast<uint32_t>(heap_caps_get_free_size(kCaps));
+  info.min_free_heap = static_cast<uint32_t>(heap_caps_get_minimum_free_size(kCaps));
+  info.uptime_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000LL);
+  if (wifi_mode && WifiStaGetLink() == WifiLink::UP)
+  {
+    info.flags = static_cast<uint8_t>(info.flags | Control::kDiagFlagWifiConnected);
+  }
+  if (vendor.Sampling())
+  {
+    info.flags = static_cast<uint8_t>(info.flags | Control::kDiagFlagSampling);
+  }
+}
+
+/// @brief 设置 DAP_Info 身份，挂上 0x86 Wi-Fi 命令和控制口，启动执行任务 / Set the
+///        DAP_Info identity, attach 0x86 Wi-Fi and control handlers, and start execution.
 /// @param wifi 0x86 读写的 Wi-Fi 设置，生命周期需长于 probe / Wi-Fi settings behind 0x86;
 ///        must outlive probe.
 /// @param product DAP_Info 产品名，例如 "XR-DAP-S3" / DAP_Info product, e.g. "XR-DAP-S3".
@@ -84,23 +106,37 @@ bool StartExecutionTask(ProbeCore<DapT>& probe, int core, unsigned priority)
 ///         USB (EP0 vendor requests).
 /// @param core SWD 所在的核 / Core that owns the SWD pins.
 /// @param priority 执行任务优先级 / Execution task priority.
+/// @param control_hooks 可选自定义控制口分发钩子；为空时自动启用 0x40 诊断 + Wi-Fi 控制 /
+///        Optional custom control hooks; when null, enables 0x40 diag + Wi-Fi control.
 /// @return 执行任务建不起来时返回 false / False when the execution task cannot be
 ///         created.
 /// @note 在 app_main 里、DAP 命令开始处理之前调用一次 / Call once from app_main before
 ///       DAP commands are processed.
 template <bool kUsbControl = false, typename DapT>
 bool InstallProbe(ProbeCore<DapT>& probe, DapT& dap, WifiSettings& wifi,
-                  const char* product, int core, unsigned priority)
+                  const char* product, int core, unsigned priority,
+                  const ControlHooks* control_hooks = nullptr)
 {
   SetProbeInfo(dap, ProbeIdentity{product, product, ProbeSerial(), kFirmwareVersion});
   probe.vendor.SetExtraCommand(WifiCommand::kCmd, Vendor::kFeatureWifi,
                                &WifiCommand::Handle, &wifi, &WifiCommand::Length);
-  // 设置也经控制口：同样的 Wi-Fi 操作，不占 DAP 命令号 / The settings are also reachable
-  // through the control port: the same Wi-Fi operations, without a DAP command number.
-  probe.exec.SetControl(&WifiCommand::Control, &wifi);
+  if (control_hooks != nullptr)
+  {
+    probe.exec.SetControl(&DispatchControl, const_cast<ControlHooks*>(control_hooks));
+  }
+  else
+  {
+    static ControlHooks default_hooks{};
+    default_hooks.fallback = &WifiCommand::Control;
+    default_hooks.fallback_ctx = &wifi;
+    default_hooks.fill_diag = [](void* ctx, Control::DiagInfo& info)
+    { FillBaseDiagInfo(*static_cast<const DapVendor*>(ctx), /*wifi_mode=*/true, info); };
+    default_hooks.diag_ctx = &probe.vendor;
+    probe.exec.SetControl(&DispatchControl, &default_hooks);
+  }
   if constexpr (kUsbControl)
   {
-    static Control::UsbControl<DapT> usb_control(dap, probe.exec);
+    dap.BindExecutor(probe.exec);
   }
   return StartExecutionTask(probe, core, priority);
 }
@@ -115,6 +151,8 @@ struct NetworkOptions
   /// 有网络客户端时置 true，可为空（给状态灯）/ Set to true while a network client is
   /// connected; may be null (for the status light).
   std::atomic<bool>* client;
+  /// Wi-Fi Raw TCP 串口透传端口（0 表示不广播）/ Raw TCP UART port (0 if absent).
+  uint16_t uart_port = 0U;
 };
 
 /// @brief 连 Wi-Fi，启动 TCP（OpenOCD）服务及 mDNS / Join Wi-Fi and start the TCP
@@ -138,7 +176,7 @@ bool StartNetwork(ProbeCore<DapT>& probe, const NetworkOptions& opt)
   {
     return false;
   }
-  (void)MdnsStart(opt.chip, Config::kTcpPort);
+  (void)MdnsStart(opt.chip, Config::kTcpPort, opt.uart_port);
   return true;
 }
 

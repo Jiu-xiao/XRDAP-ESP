@@ -18,8 +18,8 @@
 //   S2：ESP32-S2FH4 板（芯片内 4 MB Flash，没有 PSRAM），SWCLK GPIO37，SWDIO GPIO35
 //         （经 0 Ω 电阻，模拟开关不焊），nRESET GPIO40；没有 USB 转串口芯片，不开排针
 //         串口；GPIO17 的 WS2812 显示状态，GPIO21 的按键长按 5 s 清除 Wi-Fi。
-//         BOOT 键只用于下载。排针上的 TDI（GPIO38）、TDO（GPIO36）留给 JTAG，串口（GPIO42
-//         TXD、GPIO41 RXD）固件不使用。单核：所有任务都在核 0。
+//         BOOT 键只用于下载。排针上的 TDI（GPIO38）、TDO（GPIO36）用于 JTAG，串口（GPIO42
+//         TXD、GPIO41 RXD）用于 UART1 目标串口透传。单核：所有任务都在核 0。
 //
 // Fixed parameters of the XR-DAP firmware for the ESP32-S2 and ESP32-S3 with native USB
 // OTG; shared ones are in probe_config.hpp. The board comes from Kconfig XRDAP_BOARD
@@ -45,9 +45,9 @@
 //            nRESET GPIO40; no USB-UART chip, so no serial link;
 //            the WS2812 on GPIO17 shows the state, holding the GPIO21 button for 5 s
 //            clears Wi-Fi, and BOOT is
-//            for download mode only. TDI (GPIO38) and TDO (GPIO36) on the header are kept
-//            for JTAG; the header UART (GPIO42 TXD, GPIO41 RXD) is not used by the
-//            firmware. Single core: every task runs on core 0.
+//            for download mode only. TDI (GPIO38) and TDO (GPIO36) on the header serve
+//            JTAG, and the header UART (GPIO42 TXD, GPIO41 RXD) serves UART1 target UART
+//            passthrough. Single core: every task runs on core 0.
 
 #include <cstdint>
 
@@ -81,9 +81,9 @@ inline constexpr uint16_t kUsbBcdDevice = Family::kBcdEsp32S3;
 #endif
 
 #if CONFIG_XRDAP_BOARD_S2
-/// SWCLK 引脚 / SWCLK pin.
+/// SWCLK / TCK 引脚 / SWCLK / TCK pin.
 constexpr int kSwclkGpio = 37;
-/// SWDIO 引脚 / SWDIO pin.
+/// SWDIO / TMS 引脚 / SWDIO / TMS pin.
 constexpr int kSwdioGpio = 35;
 /// SWDIO 模拟开关的选择脚，-1 表示没有 / Select pin of the SWDIO analog switch; -1 when
 /// there is none.
@@ -91,7 +91,17 @@ constexpr int kSwdioSelectGpio = -1;
 /// 目标 nRESET 引脚（开漏，上电释放），-1 表示没有 / Target nRESET pin (open drain,
 /// released at power-up); -1 when there is none.
 constexpr int kNresetGpio = 40;
-/// 排针没有串口链路 / No serial link on the header.
+/// 启用 JTAG 支持（TDI GPIO38 / TDO GPIO36）/ Enable JTAG (TDI GPIO38 / TDO GPIO36).
+constexpr bool kJtagEnabled = true;
+constexpr int kTdiGpio = 38;
+constexpr int kTdoGpio = 36;
+/// 启用目标串口透传（UART1 TX=GPIO42 / RX=GPIO41）/ Enable target UART passthrough
+/// (UART1 TX=GPIO42 / RX=GPIO41).
+constexpr bool kTargetUartEnabled = true;
+constexpr int kTargetUartPort = 1;
+constexpr int kTargetUartTxGpio = 42;
+constexpr int kTargetUartRxGpio = 41;
+/// 排针没有串口 DAP 链路 / No serial DAP link on the header.
 constexpr bool kSerialLink = false;
 /// 状态灯（WS2812，3.3 V 供电）数据脚 / Status light (WS2812, 3.3 V supply) data pin.
 constexpr int kStatusLedGpio = 17;
@@ -114,6 +124,16 @@ constexpr int kSwdioGpio = 47;
 constexpr int kSwdioSelectGpio = 36;
 /// 目标 nRESET 引脚，-1 表示没有 / Target nRESET pin; -1 when there is none.
 constexpr int kNresetGpio = -1;
+/// Lite 硬件无 TDI/TDO，保持纯 SWD / Lite board has no TDI/TDO pins; SWD only.
+constexpr bool kJtagEnabled = false;
+constexpr int kTdiGpio = -1;
+constexpr int kTdoGpio = -1;
+/// Lite 硬件无目标串口引脚，编译期关闭 CDC 以节省 DIRAM / Lite has no target UART pins;
+/// omit USB CDC at compile time to save DIRAM.
+constexpr bool kTargetUartEnabled = false;
+constexpr int kTargetUartPort = -1;
+constexpr int kTargetUartTxGpio = -1;
+constexpr int kTargetUartRxGpio = -1;
 /// 是否启用串口 DAP 链路；Lite 板没有 USB 转串口芯片 / Enable the serial DAP link; the
 /// Lite board has no USB-UART chip.
 constexpr bool kSerialLink = false;
@@ -125,19 +145,30 @@ constexpr uint32_t kStatusLedCount = 1U;
 constexpr uint32_t kStatusLedPeak = 96U;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
 constexpr int kWifiButtonGpio = 21;
-/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio pairing
-/// button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear Wi-Fi).
+/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio
+/// pairing button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear
+/// Wi-Fi).
 constexpr int kPairButtonGpio = 21;
 #elif CONFIG_XRDAP_BOARD_XRLINK_S3
-/// SWCLK 引脚 / SWCLK pin.
+/// SWCLK / TCK 引脚 / SWCLK / TCK pin.
 constexpr int kSwclkGpio = 4;
-/// SWDIO 引脚 / SWDIO pin.
+/// SWDIO / TMS 引脚 / SWDIO / TMS pin.
 constexpr int kSwdioGpio = 5;
 /// SWDIO 模拟开关的选择脚，-1 表示没有 / Select pin of the SWDIO analog switch; -1 when
 /// there is none.
 constexpr int kSwdioSelectGpio = -1;
 /// 目标 nRESET 引脚 / Target nRESET pin.
 constexpr int kNresetGpio = 6;
+/// 启用 JTAG 支持（TDI GPIO7 / TDO GPIO8）/ Enable JTAG (TDI GPIO7 / TDO GPIO8).
+constexpr bool kJtagEnabled = true;
+constexpr int kTdiGpio = 7;
+constexpr int kTdoGpio = 8;
+/// 启用目标串口透传（UART1 TX=GPIO17 / RX=GPIO18）/ Enable target UART passthrough
+/// (UART1 TX=GPIO17 / RX=GPIO18).
+constexpr bool kTargetUartEnabled = true;
+constexpr int kTargetUartPort = 1;
+constexpr int kTargetUartTxGpio = 17;
+constexpr int kTargetUartRxGpio = 18;
 /// 是否启用串口 DAP 链路；XRLINK-S3 无 USB 转串口芯片 / Enable the serial DAP link;
 /// XRLINK-S3 has no USB-UART chip.
 constexpr bool kSerialLink = false;
@@ -148,10 +179,12 @@ constexpr uint32_t kStatusLedCount = 8U;
 /// 状态灯峰值亮度（0..255）；8 颗灯走 ME6211 3.3 V 供电，限亮控温升 / Status light peak
 /// brightness (0..255); all 8 LEDs share ME6211 3.3 V rail, capped for thermal headroom.
 constexpr uint32_t kStatusLedPeak = 48U;
-/// Wi-Fi 清除按键（USER 键 GPIO21，低有效）/ Wi-Fi clear button (USER GPIO21, active low).
+/// Wi-Fi 清除按键（USER 键 GPIO21，低有效）/ Wi-Fi clear button (USER GPIO21, active
+/// low).
 constexpr int kWifiButtonGpio = 21;
-/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio pairing
-/// button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear Wi-Fi).
+/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio
+/// pairing button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear
+/// Wi-Fi).
 constexpr int kPairButtonGpio = 21;
 #else
 /// SWCLK 引脚 / SWCLK pin.
@@ -163,6 +196,17 @@ constexpr int kSwdioGpio = 4;
 constexpr int kSwdioSelectGpio = -1;
 /// 目标 nRESET 引脚，-1 表示没有 / Target nRESET pin; -1 when there is none.
 constexpr int kNresetGpio = -1;
+/// S3 开发板默认关闭 JTAG / JTAG disabled by default on S3 dev board.
+constexpr bool kJtagEnabled = false;
+constexpr int kTdiGpio = -1;
+constexpr int kTdoGpio = -1;
+/// S3 开发板开启 USB CDC 目标串口（UART1 TX=GPIO17 / RX=GPIO18），支持作 RADIO 主机透传 /
+/// Enable target UART passthrough on S3 dev board (UART1 TX=GPIO17 / RX=GPIO18), also
+/// supporting wireless CDC hosting in RADIO mode.
+constexpr bool kTargetUartEnabled = true;
+constexpr int kTargetUartPort = 1;
+constexpr int kTargetUartTxGpio = 17;
+constexpr int kTargetUartRxGpio = 18;
 /// 是否启用串口 DAP 链路（libxr Topic 帧），走板上 USB 转串口芯片接的 UART0，因此系统
 /// 日志控制台已关闭 / Enable the serial DAP link (libxr Topic frames) on UART0, wired to
 /// the on-board USB-UART chip, so the system log console is disabled.
@@ -176,8 +220,8 @@ constexpr uint32_t kStatusLedCount = 1U;
 /// 状态灯峰值亮度（0..255）/ Status light peak brightness (0..255).
 constexpr uint32_t kStatusLedPeak = 96U;
 /// 没有 Wi-Fi 清除按键，BOOT 键只用于下载模式或长按 3 s 启动无线配对 / No Wi-Fi clear
-/// button; BOOT key (GPIO0) enters download mode at reset or starts radio pairing after 3 s
-/// continuous hold.
+/// button; BOOT key (GPIO0) enters download mode at reset or starts radio pairing after 3
+/// s continuous hold.
 constexpr int kWifiButtonGpio = -1;
 /// 无线配对按键（DevKit BOOT 键 GPIO0）/ Radio pairing button (DevKit BOOT GPIO0).
 constexpr int kPairButtonGpio = 0;
@@ -222,7 +266,8 @@ constexpr int kIoCore = 0;
 /// via WakeStep. Remains >= 5 ms to avoid the Core-0 1-tick expiry race.
 constexpr uint32_t kRadioPollWaitMs = 20U;
 /// Host 流水线有在途无线包时的等待上限（ms），约束重传期限（kPipeBaseWaitUs = 6000 us）。
-/// Wait cap (ms) while host pipeline has in-flight radio commands to bound retry deadlines.
+/// Wait cap (ms) while host pipeline has in-flight radio commands to bound retry
+/// deadlines.
 constexpr uint32_t kRadioInFlightWaitMs = 1U;
 /// 执行任务优先级，为 SWD 核上最高 / Execution task priority, the highest on the SWD
 /// core.
