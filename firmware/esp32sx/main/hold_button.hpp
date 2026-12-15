@@ -29,8 +29,11 @@ class HoldButton
   /// @param gpio 按键脚 / Button pin.
   /// @param hold_ms 需要按住的时间 / Time the button must be held.
   /// @param on_hold 按满时调用 / Called when the hold time is reached.
-  /// @param ctx 传给 on_hold 的参数 / Argument passed to on_hold.
-  HoldButton(int gpio, uint32_t hold_ms, HoldFn on_hold, void* ctx);
+  /// @param ctx 传给 on_hold/on_short 的参数 / Argument passed to callbacks.
+  /// @param short_hold_ms 可选：短按阈值，在 [short_hold_ms, hold_ms) 内松开时调用 on_short。
+  /// @param on_short 可选：短按松开回调。
+  HoldButton(int gpio, uint32_t hold_ms, HoldFn on_hold, void* ctx,
+             uint32_t short_hold_ms = 0U, HoldFn on_short = nullptr);
 
   /// @brief 在指定的核上启动每 20 ms 读一次按键的低优先级任务 / Start the low-priority
   ///        task that reads the button every 20 ms on a core.
@@ -50,6 +53,8 @@ class HoldButton
   HoldDetector detector_;
   HoldFn on_hold_;
   void* ctx_;
+  uint32_t short_hold_ms_ = 0U;
+  HoldFn on_short_ = nullptr;
   std::atomic<bool> held_{false};
 };
 

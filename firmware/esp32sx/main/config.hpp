@@ -11,6 +11,10 @@
 //         开关接到目标，开关的 IN（GPIO36）固定为低，NC 端的 GPIO47 当双向 SWDIO 用；
 //         没有 USB 转串口芯片，不开串口链路；GPIO48 的 WS2812 显示状态，GPIO21 的按键
 //         长按 5 s 清除 Wi-Fi（hold_button.hpp）。
+//   XRLINK-S3：基于 ESP32-S3-WROOM-1-N4 的双角色点对点/有线无线调试器；SWCLK GPIO4、
+//              SWDIO GPIO5、nRESET GPIO6（开漏），TDI GPIO7 / TDO GPIO8 / TX GPIO17 /
+//              RX GPIO18 留给目标接口，无 USB 转串口芯片；GPIO48 串联 8 颗 WS2812C 状态灯
+//              （限亮以控 ME6211 温升），USER 按键 GPIO21（配对 / 清除 Wi-Fi）。
 //   S2：ESP32-S2FH4 板（芯片内 4 MB Flash，没有 PSRAM），SWCLK GPIO37，SWDIO GPIO35
 //         （经 0 Ω 电阻，模拟开关不焊），nRESET GPIO40；没有 USB 转串口芯片，不开排针
 //         串口；GPIO17 的 WS2812 显示状态，GPIO21 的按键长按 5 s 清除 Wi-Fi。
@@ -31,6 +35,11 @@
 //            its NC side serves as the bidirectional SWDIO; no USB-UART chip, so no
 //            serial link; the WS2812 on GPIO48 shows the state and holding the GPIO21
 //            button for 5 s clears Wi-Fi (hold_button.hpp).
+//   XRLINK-S3: ESP32-S3-WROOM-1-N4 symmetric wireless/wired CMSIS-DAP probe; SWCLK GPIO4,
+//              SWDIO GPIO5, open-drain nRESET GPIO6, TDI GPIO7 / TDO GPIO8 / TX GPIO17 /
+//              RX GPIO18 routed to target header, no USB-UART chip; 8x WS2812C-2020-V6
+//              status LEDs on GPIO48 (brightness capped for ME6211 thermal margin), USER
+//              button on GPIO21 (pairing / Wi-Fi clear).
 //   S2:      ESP32-S2FH4 board (4 MB flash in the package, no PSRAM), SWCLK GPIO37,
 //            SWDIO GPIO35 (through a 0 ohm resistor, the analog switch not fitted),
 //            nRESET GPIO40; no USB-UART chip, so no serial link;
@@ -86,8 +95,14 @@ constexpr int kNresetGpio = 40;
 constexpr bool kSerialLink = false;
 /// 状态灯（WS2812，3.3 V 供电）数据脚 / Status light (WS2812, 3.3 V supply) data pin.
 constexpr int kStatusLedGpio = 17;
+/// 状态灯串联颗数 / Number of chained status LEDs.
+constexpr uint32_t kStatusLedCount = 1U;
+/// 状态灯峰值亮度（0..255）/ Status light peak brightness (0..255).
+constexpr uint32_t kStatusLedPeak = 96U;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
 constexpr int kWifiButtonGpio = 21;
+/// 无线配对按键，-1 表示无 / Radio pairing button (-1 if none).
+constexpr int kPairButtonGpio = -1;
 #elif CONFIG_XRDAP_BOARD_LITE
 /// SWCLK 引脚 / SWCLK pin.
 constexpr int kSwclkGpio = 37;
@@ -104,8 +119,40 @@ constexpr int kNresetGpio = -1;
 constexpr bool kSerialLink = false;
 /// 状态灯（WS2812）数据脚 / Status light (WS2812) data pin.
 constexpr int kStatusLedGpio = 48;
+/// 状态灯串联颗数 / Number of chained status LEDs.
+constexpr uint32_t kStatusLedCount = 1U;
+/// 状态灯峰值亮度（0..255）/ Status light peak brightness (0..255).
+constexpr uint32_t kStatusLedPeak = 96U;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
 constexpr int kWifiButtonGpio = 21;
+/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio pairing
+/// button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear Wi-Fi).
+constexpr int kPairButtonGpio = 21;
+#elif CONFIG_XRDAP_BOARD_XRLINK_S3
+/// SWCLK 引脚 / SWCLK pin.
+constexpr int kSwclkGpio = 4;
+/// SWDIO 引脚 / SWDIO pin.
+constexpr int kSwdioGpio = 5;
+/// SWDIO 模拟开关的选择脚，-1 表示没有 / Select pin of the SWDIO analog switch; -1 when
+/// there is none.
+constexpr int kSwdioSelectGpio = -1;
+/// 目标 nRESET 引脚 / Target nRESET pin.
+constexpr int kNresetGpio = 6;
+/// 是否启用串口 DAP 链路；XRLINK-S3 无 USB 转串口芯片 / Enable the serial DAP link;
+/// XRLINK-S3 has no USB-UART chip.
+constexpr bool kSerialLink = false;
+/// 状态灯（8 颗串联 WS2812C-2020-V6）数据脚 / Status light (8x WS2812C-2020-V6) data pin.
+constexpr int kStatusLedGpio = 48;
+/// 状态灯串联颗数 / Number of chained status LEDs.
+constexpr uint32_t kStatusLedCount = 8U;
+/// 状态灯峰值亮度（0..255）；8 颗灯走 ME6211 3.3 V 供电，限亮控温升 / Status light peak
+/// brightness (0..255); all 8 LEDs share ME6211 3.3 V rail, capped for thermal headroom.
+constexpr uint32_t kStatusLedPeak = 48U;
+/// Wi-Fi 清除按键（USER 键 GPIO21，低有效）/ Wi-Fi clear button (USER GPIO21, active low).
+constexpr int kWifiButtonGpio = 21;
+/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio pairing
+/// button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear Wi-Fi).
+constexpr int kPairButtonGpio = 21;
 #else
 /// SWCLK 引脚 / SWCLK pin.
 constexpr int kSwclkGpio = 5;
@@ -124,13 +171,25 @@ constexpr bool kSerialLink = true;
 /// 一个空闲引脚 / Status light (WS2812) data pin; GPIO48 on DevKitC-1 v1.0 style boards,
 /// and just an unused pin on boards without the LED.
 constexpr int kStatusLedGpio = 48;
-/// 没有 Wi-Fi 清除按键，BOOT 键只用于下载模式（见文件开头）/ No Wi-Fi clear button; the
-/// BOOT key is for download mode only (see the top of this file).
+/// 状态灯串联颗数 / Number of chained status LEDs.
+constexpr uint32_t kStatusLedCount = 1U;
+/// 状态灯峰值亮度（0..255）/ Status light peak brightness (0..255).
+constexpr uint32_t kStatusLedPeak = 96U;
+/// 没有 Wi-Fi 清除按键，BOOT 键只用于下载模式或长按 3 s 启动无线配对 / No Wi-Fi clear
+/// button; BOOT key (GPIO0) enters download mode at reset or starts radio pairing after 3 s
+/// continuous hold.
 constexpr int kWifiButtonGpio = -1;
+/// 无线配对按键（DevKit BOOT 键 GPIO0）/ Radio pairing button (DevKit BOOT GPIO0).
+constexpr int kPairButtonGpio = 0;
 #endif
 
 /// 按住 Wi-Fi 清除按键多久才清除 / How long the Wi-Fi clear button must be held.
 constexpr uint32_t kWifiClearHoldMs = 5000;
+/// 按住无线配对按键多久才启动配对（独立配对键）/ Hold time to trigger radio pairing.
+constexpr uint32_t kPairHoldMs = 3000;
+/// Lite 单按键共用时的短按配对窗口下限（2~5 s 松开触发配对）/ Minimum hold time before
+/// release triggers pairing on Lite shared button.
+constexpr uint32_t kLitePairMinHoldMs = 2000;
 
 /// libxr 定时器任务优先级 / libxr timer task priority.
 constexpr unsigned kLibxrTimerPriority = 3;
@@ -149,12 +208,22 @@ static_assert(kDapPriority < configMAX_PRIORITIES,
 /// libxr 定时器任务的栈 / Stack of the libxr timer task.
 constexpr uint32_t kLibxrTimerStack = 4096;
 #else
-/// SWD 位带、执行任务（DAP 命令和采样）和网络服务所在的核。专用 GPIO 只能在创建它的核
-/// 上访问；USB 中断、Wi-Fi、lwIP 在核 0，所以用核 1 / Core for SWD bit-banging, the
-/// execution task (DAP commands and sampling) and the network server. Dedicated GPIO is
-/// only accessible from its creating core; USB interrupts, Wi-Fi and lwIP live on core
-/// 0, hence core 1.
+/// SWD 位带、执行任务（DAP 命令和采样）所在的核。专用 GPIO 只能在创建它的核上访问；
+/// USB 中断、Wi-Fi、lwIP 和 I/O 链路在核 0，所以用核 1 / Core for SWD bit-banging and the
+/// execution task (DAP commands and sampling). Dedicated GPIO is only accessible from
+/// its creating core; USB interrupts, Wi-Fi, lwIP and I/O links live on core 0, hence
+/// core 1.
 constexpr int kSwdCore = 1;
+/// 串口、TCP 和网络 I/O 任务所在的核 / Core for serial, TCP and network I/O tasks.
+constexpr int kIoCore = 0;
+/// 无线链路空闲时的低频巡检周期（ms）；RX/TX 完成通过 WakeStep 立即唤醒，无需每帧轮询。
+/// 仍保持 >= 5 ms 以规避 ESP-IDF Core 0 xTaskIncrementTick 1-tick 超时竞态。
+/// Housekeeping poll interval (ms) when radio is idle; RX and TX-done wake immediately
+/// via WakeStep. Remains >= 5 ms to avoid the Core-0 1-tick expiry race.
+constexpr uint32_t kRadioPollWaitMs = 20U;
+/// Host 流水线有在途无线包时的等待上限（ms），约束重传期限（kPipeBaseWaitUs = 6000 us）。
+/// Wait cap (ms) while host pipeline has in-flight radio commands to bound retry deadlines.
+constexpr uint32_t kRadioInFlightWaitMs = 1U;
 /// 执行任务优先级，为 SWD 核上最高 / Execution task priority, the highest on the SWD
 /// core.
 constexpr unsigned kDapPriority = 14;

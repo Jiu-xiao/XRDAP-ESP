@@ -1,0 +1,7 @@
+# 点对点 RadioLink 专用配置，叠加在 sdkconfig.defaults;sdkconfig.defaults.esp32s3 之后使用。
+# Point-to-point RadioLink overlay; apply after sdkconfig.defaults;sdkconfig.defaults.esp32s3.
+CONFIG_XRDAP_MODE_RADIO=y
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=n
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=12
+CONFIG_ESP_WIFI_RX_BA_WIN=24

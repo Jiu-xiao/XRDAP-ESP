@@ -251,6 +251,24 @@ XRDAP_IRAM_LEVEL_ATTR LibXR::ErrorCode XferIram(const SwdFastPins& pins,
   return XferBody<kIramLevelN>(pins, req, resp);
 }
 
+#if CONFIG_IDF_TARGET_ESP32S3
+/// S3 专用的 24 MHz (N = 3, ~23.7 MHz) 与 20 MHz (N = 4, ~19.8 MHz) IRAM 档位：避免高主频
+/// 采样时 SWD 快路径被 Wi-Fi 挤出 ICache。 /
+/// S3-only 24 MHz (N = 3) and 20 MHz (N = 4) IRAM levels: prevent Wi-Fi ICache eviction
+/// during fast sampling.
+IRAM_ATTR LibXR::ErrorCode Xfer24MHzIram(const SwdFastPins& pins, const Request& req,
+                                         Response& resp)
+{
+  return XferBody<3>(pins, req, resp);
+}
+
+IRAM_ATTR LibXR::ErrorCode Xfer20MHzIram(const SwdFastPins& pins, const Request& req,
+                                         Response& resp)
+{
+  return XferBody<4>(pins, req, resp);
+}
+#endif
+
 // 用这一档读 32 位（64 个半周期），取 4 次里最少的一次。调用前 SWDIO 应已释放。
 //
 // Reads 32 bits at this level (64 half periods), the least of 4 runs. SWDIO must be
@@ -287,7 +305,11 @@ struct Level
 };
 
 constexpr Level kLevels[kSwdFastLevels] = {
+#if CONFIG_IDF_TARGET_ESP32S3
+    {&Xfer24MHzIram, &MeasureHalfX16<3>}, {&Xfer20MHzIram, &MeasureHalfX16<4>},
+#else
     {&Xfer<3>, &MeasureHalfX16<3>},   {&Xfer<4>, &MeasureHalfX16<4>},
+#endif
     {&Xfer<5>, &MeasureHalfX16<5>},   {&Xfer<6>, &MeasureHalfX16<6>},
     {&Xfer<7>, &MeasureHalfX16<7>},   {&Xfer<8>, &MeasureHalfX16<8>},
     {&Xfer<9>, &MeasureHalfX16<9>},   {&XferIram, &MeasureHalfX16<kIramLevelN>},

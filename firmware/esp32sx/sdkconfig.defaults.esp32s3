@@ -20,6 +20,7 @@ CONFIG_LWIP_TCPIP_TASK_PRIO=23
 # with short sampling periods its idle task seldom runs, which does not count as a
 # watchdog timeout.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
 
 # 加大无线收发队列，减少突发流量时的丢包：Wi-Fi 静态/动态接收缓冲、动态发送缓冲、TCP 窗口和发送缓冲
 # Larger radio queues lose fewer packets under bursts: Wi-Fi static and dynamic receive

@@ -19,7 +19,9 @@
 // is used over one transport at a time is up to the user.
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "cdc_uart.hpp"
 #include "config.hpp"
@@ -43,6 +45,11 @@
 #include "swd_engine.hpp"
 #include "uart_console.hpp"
 #include "xrdap/probe/family.hpp"
+#if CONFIG_XRDAP_MODE_RADIO
+#include "esp_raw_transceiver.hpp"
+#include "radio_store.hpp"
+#include "xrdap/radio/radio_link.hpp"
+#endif
 #include "xrdap/serial/serial_link.hpp"
 #include "xrdap/vendor/reset_counting_usb.hpp"
 
@@ -118,8 +125,14 @@ bool StartSerialLink(ProbeCore<DapLink>& probe)
       [](void* ctx, const Link::ThreadConfig&, void (*entry)(void*), void* arg)
       {
         const BaseType_t created =
-            xTaskCreatePinnedToCore(entry, "dap_serial", 8192, arg,
-                                    Config::kSerialPriority, nullptr, Config::kSwdCore);
+            xTaskCreatePinnedToCore(entry, "dap_serial", 4096, arg,
+                                    Config::kSerialPriority, nullptr,
+#if CONFIG_IDF_TARGET_ESP32S3
+                                    Config::kIoCore
+#else
+                                    Config::kSwdCore
+#endif
+            );
         *static_cast<bool*>(ctx) = created == pdPASS;
       },
       &task_created);
@@ -189,6 +202,148 @@ extern "C" void app_main(void)
   // 厂商扩展和执行器；所有传输经执行器驱动 DAP / Vendor extension and executor; every
   // transport drives DAP through the executor.
   static ProbeCore<DapLink> probe(dap, GetSwdSet().swd);
+#if !defined(CONFIG_FREERTOS_UNICORE) || !CONFIG_FREERTOS_UNICORE
+  static_assert(XRDAP_PORT_DEDICATED_SAMPLER_CORE ==
+                    ((Config::kSwdCore != Config::kIoCore) ? 1 : 0),
+                "Dedicated sampler core macro must match S3 SWD/IO core split");
+#else
+  static_assert(XRDAP_PORT_DEDICATED_SAMPLER_CORE == 0,
+                "Unicore build must keep shared-core sampler gap enabled");
+#endif
+#if CONFIG_XRDAP_MODE_RADIO
+  SetProbeInfo(dap, ProbeIdentity{Config::kProductName, Config::kProductName,
+                                  ProbeSerial(), kFirmwareVersion});
+
+  static uint8_t radio_uid[Radio::kUidSize] = {};
+  std::memcpy(radio_uid, ProbeMac(), 6U);
+  static constexpr uint8_t kUidTag[6] = {'X', 'R', 'S', '3', '0', '6'};
+  std::memcpy(radio_uid + 6U, kUidTag, 6U);
+
+  static EspRawTransceiver radio_tx;
+  static RadioStore radio_store;
+  static Radio::RadioLink<EspRawTransceiver, Executor<DapLink>, 4> radio_link(
+      radio_tx, probe.exec, radio_store, radio_uid);
+  radio_link.SetUsbPipe(
+      [](void* ctx, uint8_t* out, uint16_t cap, uint16_t& len, uint32_t& epoch) -> bool
+      {
+        return static_cast<DapLink*>(ctx)->TryTakeCommand(out, cap, len, epoch);
+      },
+      [](void* ctx, uint32_t epoch, const uint8_t* resp, uint16_t len) -> bool
+      {
+        return static_cast<DapLink*>(ctx)->SubmitAsyncResponse(epoch, resp, len);
+      },
+      &dap);
+  static Radio::Settings radio_settings = radio_store.Load();
+  if (radio_settings.paired != 0U)
+  {
+    radio_tx.SetPeerMac(true, radio_settings.peer_uid);
+  }
+  radio_store.SetOnSave(
+      [](void* ctx, const Radio::Settings& s)
+      {
+        static_cast<EspRawTransceiver*>(ctx)->SetPeerMac(s.paired != 0U, s.peer_uid);
+      },
+      &radio_tx);
+  static std::atomic<bool> radio_event{true};
+  struct RadioWakeCtx
+  {
+    DapLink* dap;
+    std::atomic<bool>* radio_event;
+  };
+  static RadioWakeCtx radio_wake_ctx{&dap, &radio_event};
+  radio_tx.SetWakeCallback(
+      [](void* ctx)
+      {
+        auto* w = static_cast<RadioWakeCtx*>(ctx);
+        w->radio_event->store(true, std::memory_order_release);
+        w->dap->WakeStep(false);
+      },
+      &radio_wake_ctx);
+
+  probe.exec.SetControl(
+      [](void* c, const uint8_t* req, uint16_t len, uint8_t* resp,
+         uint16_t cap) -> uint16_t
+      {
+        uint16_t out = 0U;
+        if (static_cast<Radio::RadioLink<EspRawTransceiver, Executor<DapLink>, 4>*>(c)
+                ->HandleControl(req, len, resp, cap, out))
+        {
+          return out;
+        }
+        if (req == nullptr || len == 0U)
+        {
+          return Control::StatusOnly(0U, Control::kStatusBadRequest, resp, cap);
+        }
+        return Control::StatusOnly(req[0], Control::kStatusUnsupported, resp, cap);
+      },
+      &radio_link);
+  static Control::UsbControl<DapLink> usb_control(dap, probe.exec);
+  radio_link.Begin(radio_settings, false);
+
+  static GptimerTick s3_tick(probe.vendor);
+  static std::atomic<bool> radio_pair_req{false};
+  struct S3ExecCtx
+  {
+    ProbeCore<DapLink>* probe;
+    DapLink* dap;
+    Radio::RadioLink<EspRawTransceiver, Executor<DapLink>, 4>* radio;
+    EspRawTransceiver* radio_tx;
+    std::atomic<bool>* radio_event;
+    std::atomic<bool>* pair_req;
+  };
+  static S3ExecCtx s3_exec_ctx{&probe, &dap, &radio_link, &radio_tx, &radio_event, &radio_pair_req};
+  // 执行任务循环顺序：1) 到期采样 1 帧；2) 配对请求；3) 事件/到期驱动 RadioLink::Service()；
+  // 4) 仅在无线流水线空闲且无在途包时开放 USB Step；5) Run() 处理邮箱/剩余采样并等待。
+  // Execution loop order: 1) sample 1 due frame; 2) handle pairing request;
+  // 3) event/housekeeping-gated RadioLink::Service(); 4) gate USB Step while wireless
+  // pipeline/in-flight is active; 5) Run() executes mailbox/sampling work and waits.
+  const BaseType_t dap_created = xTaskCreatePinnedToCore(
+      [](void* arg)
+      {
+        auto* ctx = static_cast<S3ExecCtx*>(arg);
+        s3_tick.Create();
+        TickType_t last_radio_tick = xTaskGetTickCount();
+        bool radio_busy = ctx->radio->Running();
+        constexpr TickType_t kRadioHousekeepingTicks = pdMS_TO_TICKS(Config::kRadioPollWaitMs);
+        for (;;)
+        {
+          (void)s3_tick.PollSpinTick();
+          if (ctx->probe->vendor.SampleDue())
+          {
+            (void)ctx->probe->vendor.Sample(s3_tick);
+          }
+          if (ctx->pair_req != nullptr &&
+              ctx->pair_req->exchange(false, std::memory_order_acq_rel))
+          {
+            ctx->radio->RequestPairing();
+          }
+          const TickType_t now_tick = xTaskGetTickCount();
+          const bool radio_due =
+              ctx->radio_event->exchange(false, std::memory_order_acq_rel) ||
+              ctx->radio_tx->HasRx() || ctx->radio_tx->RecoveryPending() ||
+              ctx->radio->NeedsServiceNow() ||
+              static_cast<TickType_t>(now_tick - last_radio_tick) >= kRadioHousekeepingTicks;
+          if (radio_due)
+          {
+            last_radio_tick = now_tick;
+            radio_busy = ctx->radio->Service();
+          }
+          const bool allow_usb_step =
+              ctx->dap->HasPendingStepCommand() ||
+              (!ctx->radio->PipelineActive() && ctx->radio->InFlight() == 0U);
+          const uint32_t wait_ms =
+              (s3_tick.SpinActive() || ctx->radio->PipelineHot())
+                  ? 0U
+                  : (ctx->radio->InFlight() > 0U || ctx->radio->PairingActive()
+                         ? Config::kRadioInFlightWaitMs
+                         : (radio_busy ? Config::kRadioPollWaitMs : UINT32_MAX));
+          ctx->probe->exec.Run(s3_tick, wait_ms, allow_usb_step);
+        }
+      },
+      "dap", Config::kDapStack, &s3_exec_ctx, Config::kDapPriority, nullptr,
+      Config::kSwdCore);
+  RequireStartup(dap_created == pdPASS);
+#else
   // 执行任务放在 SWD 核上，与核 0 的 USB 中断分开：USB 的 DAP 命令、串口和 TCP 投来的请求
   // 和采样都在它里面一件一件做 / The execution task sits on the SWD core, apart from the
   // USB interrupt on core 0: USB DAP commands, requests posted by serial and TCP, and
@@ -201,12 +356,11 @@ extern "C" void app_main(void)
 #else
   (void)dap_created;
 #endif
-  // S3 降级运行：此任务失败不阻止串口和网络启动 / The S3 degrades: failure of this task
-  // does not prevent serial or network use.
 
   // 命令行和清除按键经执行上下文改设置 / The console and the clear button change settings
   // through the execution context.
   static PostedWifiSettings<Executor<DapLink>> wifi_posted(probe.exec, WifiStaSettings());
+#endif
 
   // USB
   static LibXR::USB::CDCUart cdc(LibXR::USB::Endpoint::EPNumber::EP2,
@@ -247,8 +401,53 @@ extern "C" void app_main(void)
   // Wi-Fi 命令行在 USB 虚拟串口上，没有热点参数时也能用它来设置 / The Wi-Fi console is on
   // the USB virtual serial port, usable for setup also without credentials.
   // 命令行的 heap 命令 / The console's heap command.
+#if CONFIG_XRDAP_MODE_RADIO
+  class RadioOnlyWifiSettings final : public WifiSettings
+  {
+   public:
+    WifiStatus Status() override { return {}; }
+    SaveResult Save(const char*, const char*) override { return SaveResult::STORAGE; }
+    bool Clear(EraseSource) override { return false; }
+    void RestartLater() override {}
+  };
+  static RadioOnlyWifiSettings console_wifi;
+
+  class S3HeapReport final : public HeapReport
+  {
+   public:
+    explicit S3HeapReport(const EspRawTransceiver& tx) : tx_(tx) {}
+    void Write(ConsoleWriteFn write, void* ctx) override
+    {
+      base_.Write(write, ctx);
+      char line[160];
+      const int n = std::snprintf(
+          line, sizeof(line),
+          "radio_tx: pkts=%lu err=%lu fail=%lu stuck=%lu max_us=%lu rearm=%lu rst=%lu\r\n",
+          static_cast<unsigned long>(tx_.TxPackets()),
+          static_cast<unsigned long>(tx_.TxErrors()),
+          static_cast<unsigned long>(tx_.TxFailStatus()),
+          static_cast<unsigned long>(tx_.TxGuardStucks()),
+          static_cast<unsigned long>(tx_.TxDoneMaxUs()),
+          static_cast<unsigned long>(tx_.Rearms()),
+          static_cast<unsigned long>(tx_.Restarts()));
+      if (n > 0 && write != nullptr)
+      {
+        const size_t len =
+            static_cast<size_t>(n) < sizeof(line) ? static_cast<size_t>(n) : (sizeof(line) - 1U);
+        write(ctx, line, len);
+      }
+    }
+
+   private:
+    EspHeapReport base_{};
+    const EspRawTransceiver& tx_;
+  };
+  static S3HeapReport heap_report(radio_tx);
+  static UartConsole<LibXR::USB::CDCUart> console(cdc, console_wifi, &heap_report);
+#else
   static EspHeapReport heap_report;
   static UartConsole<LibXR::USB::CDCUart> console(cdc, wifi_posted, &heap_report);
+#endif
   const bool console_started = console.Start(0);
 #if CONFIG_IDF_TARGET_ESP32S2
   RequireStartup(console_started);
@@ -258,9 +457,35 @@ extern "C" void app_main(void)
   // S3 的命令行创建失败不影响 DAP、状态灯和网络。
   // A failed S3 console task does not disable DAP, status indicators or networking.
 
-  // Wi-Fi 清除按键（Lite 板和 S2 板有）：按满即清除并重启 / Wi-Fi clear button (on the
-  // Lite and S2 boards): clear and restart once the hold time is reached.
+  // 按键 / Buttons.
   static HoldButton* button = nullptr;
+#if CONFIG_XRDAP_MODE_RADIO
+  if constexpr (Config::kPairButtonGpio >= 0)
+  {
+    struct PairButtonCtx
+    {
+      std::atomic<bool>* pair_req;
+      DapLink* dap;
+    };
+    static PairButtonCtx pair_ctx{&radio_pair_req, &dap};
+    constexpr uint32_t pair_hold_ms =
+        (Config::kPairButtonGpio == Config::kWifiButtonGpio) ? Config::kLitePairMinHoldMs
+                                                             : Config::kPairHoldMs;
+    static HoldButton pair_hold(
+        Config::kPairButtonGpio, pair_hold_ms,
+        [](void* c)
+        {
+          auto* bc = static_cast<PairButtonCtx*>(c);
+          bc->pair_req->store(true, std::memory_order_release);
+          bc->dap->WakeStep(false);
+        },
+        &pair_ctx);
+    if (pair_hold.Start(0))
+    {
+      button = &pair_hold;
+    }
+  }
+#else
   if constexpr (Config::kWifiButtonGpio >= 0)
   {
     static HoldButton hold(
@@ -279,20 +504,38 @@ extern "C" void app_main(void)
       button = &hold;
     }
   }
+#endif
 
   // 状态灯在 Wi-Fi 连接之前就开始显示；输入都在这里取 / The status light starts before
   // Wi-Fi joins; all of its inputs are taken here.
+#if !CONFIG_XRDAP_MODE_RADIO
   static std::atomic<bool> net_client{false};
-  static StatusLed led(Config::kStatusLedGpio);
+#endif
+  static StatusLed led(Config::kStatusLedGpio, Config::kStatusLedCount, Config::kStatusLedPeak);
   static StatusPanel panel(
       led, probe.activity,
       [](void*)
       {
+#if CONFIG_XRDAP_MODE_RADIO
+        const bool radio_on = radio_link.RemoteActive() ||
+                              radio_link.CurrentRole() == Radio::Role::HOST;
+        const bool radio_pairing =
+            radio_link.Pairing() == Radio::PairState::RUNNING;
+        return LinkInputs{radio_on, usb.IsConfigured(), WifiLink::OFF, RestartPending(),
+                          (button != nullptr && button->Held()) || radio_pairing};
+#else
         return LinkInputs{net_client.load(), usb.IsConfigured(), WifiStaGetLink(),
                           RestartPending(), button != nullptr && button->Held()};
+#endif
       },
       nullptr);
   (void)panel.Start(0);
 
+#if !CONFIG_XRDAP_MODE_RADIO
+#if CONFIG_IDF_TARGET_ESP32S3
+  (void)StartNetwork(probe, {Config::kChipName, Config::kIoCore, &net_client});
+#else
   (void)StartNetwork(probe, {Config::kChipName, Config::kSwdCore, &net_client});
+#endif
+#endif
 }

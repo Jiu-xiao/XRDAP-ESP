@@ -7,10 +7,6 @@ namespace XrDap
 {
 namespace
 {
-/// 峰值亮度，0 到 255；灯离眼睛近，低一点就够 / Peak level, 0 to 255; the LED sits
-/// close to the eye, so a low level is enough.
-constexpr uint32_t kPeak = 96;
-
 // WS2812B-2020 规格书 p.4：T0H 220–380 ns，T1H、T0L、T1L 580 ns–1 µs，每位 ≥ 1.25 µs，
 // 复位 ≥ 280 µs。led_strip 自带的 WS2812 时序 0 码只有 1.2 µs，所以自己给。
 // WS2812B-2020 datasheet p.4: T0H 220-380 ns, T1H/T0L/T1L 580 ns-1 us, each bit
@@ -18,11 +14,12 @@ constexpr uint32_t kPeak = 96;
 constexpr led_strip_timings_t kTimings = {300, 750, 1000, 600, 300};
 }  // namespace
 
-StatusLed::StatusLed(int gpio)
+StatusLed::StatusLed(int gpio, uint32_t count, uint32_t peak)
+    : count_(count > 0U ? count : 1U), peak_(peak <= 255U ? peak : 255U)
 {
   led_strip_config_t strip = {};
   strip.strip_gpio_num = gpio;
-  strip.max_leds = 1;
+  strip.max_leds = count_;
   strip.led_model = LED_MODEL_CUSTOM;
   strip.timings = kTimings;
   strip.color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB;
@@ -32,7 +29,13 @@ StatusLed::StatusLed(int gpio)
   if (led_strip_new_rmt_device(&strip, &rmt, &strip_) != ESP_OK)
   {
     strip_ = nullptr;
+    return;
   }
+  for (uint32_t i = 0; i < count_; ++i)
+  {
+    led_strip_set_pixel(strip_, i, 0, 0, 0);
+  }
+  led_strip_refresh(strip_);
 }
 
 void StatusLed::Show(const Light::Frame& f)
@@ -41,9 +44,14 @@ void StatusLed::Show(const Light::Frame& f)
   {
     return;
   }
-  const uint32_t level = kPeak * f.level / 1000U;
-  led_strip_set_pixel(strip_, 0, f.color.r * level / 255U, f.color.g * level / 255U,
-                      f.color.b * level / 255U);
+  const uint32_t level = peak_ * f.level / 1000U;
+  const uint32_t r = f.color.r * level / 255U;
+  const uint32_t g = f.color.g * level / 255U;
+  const uint32_t b = f.color.b * level / 255U;
+  for (uint32_t i = 0; i < count_; ++i)
+  {
+    led_strip_set_pixel(strip_, i, r, g, b);
+  }
   led_strip_refresh(strip_);
 }
 

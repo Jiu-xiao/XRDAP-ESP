@@ -15,9 +15,27 @@ menu "XR-DAP"
             bool "Wireless DAP Lite: SWCLK GPIO37, SWDIO GPIO47 through an SGM3157, no USB-UART"
             depends on IDF_TARGET_ESP32S3
 
+        config XRDAP_BOARD_XRLINK_S3
+            bool "XRLINK-S3: SWCLK GPIO4, SWDIO GPIO5, nRESET GPIO6, 8x WS2812 GPIO48, USER GPIO21, no USB-UART"
+            depends on IDF_TARGET_ESP32S3
+
         config XRDAP_BOARD_S2
             bool "ESP32-S2 board: SWCLK GPIO37, SWDIO GPIO35, nRESET GPIO40, no USB-UART"
             depends on IDF_TARGET_ESP32S2
+    endchoice
+
+    choice XRDAP_WIRELESS_MODE
+        prompt "Wireless firmware mode"
+        default XRDAP_MODE_WIFI
+        help
+            Select standalone Wi-Fi STA+TCP probe or point-to-point RadioLink probe (ESP32-S3 only).
+
+        config XRDAP_MODE_WIFI
+            bool "Standalone Wi-Fi STA + TCP probe (default)"
+
+        config XRDAP_MODE_RADIO
+            bool "Point-to-point RadioLink probe (ESP32-S3 only, no STA/TCP/mDNS)"
+            depends on IDF_TARGET_ESP32S3
     endchoice
 
 endmenu
