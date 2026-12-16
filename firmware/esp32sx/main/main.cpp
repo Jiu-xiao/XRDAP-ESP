@@ -357,9 +357,10 @@ extern "C" void app_main(void)
   {
     auto* rc = static_cast<RadioControlCtx*>(c);
     cfg = TargetUartService::CurrentConfig();
-    flags = BuildUartStatusFlags(TargetUartService::CdcDtr() || rc->radio->UartActive(),
-                                 rc->radio->UartUseRemote(),
-                                 rc->radio->UartChannel().ConfigPending());
+    flags = BuildUartStatusFlags(
+        TargetUartService::CdcDtr() || rc->radio->UartActive(),
+        rc->radio->UartUseRemote(),
+        rc->radio->UartUseRemote() && rc->radio->UartChannel().ConfigPending());
     return true;
   };
   radio_ctrl_hooks.set_uart_config = [](void* c, const Control::UartConfig& req_cfg,
@@ -376,9 +377,10 @@ extern "C" void app_main(void)
       (void)rc->radio->RequestUartConfig(req_cfg);
     }
     applied_cfg = req_cfg;
-    flags = BuildUartStatusFlags(TargetUartService::CdcDtr() || rc->radio->UartActive(),
-                                 rc->radio->UartUseRemote(),
-                                 rc->radio->UartChannel().ConfigPending());
+    flags = BuildUartStatusFlags(
+        TargetUartService::CdcDtr() || rc->radio->UartActive(),
+        rc->radio->UartUseRemote(),
+        rc->radio->UartUseRemote() && rc->radio->UartChannel().ConfigPending());
     return true;
   };
   radio_ctrl_hooks.uart_ctx = &radio_ctrl_ctx;
