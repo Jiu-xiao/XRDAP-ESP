@@ -247,6 +247,7 @@ extern "C" void app_main(void)
   // 厂商扩展和执行器；所有传输经执行器驱动 DAP / Vendor extension and executor; every
   // transport drives DAP through the executor.
   static ProbeCore<DapLink> probe(dap, GetSwdSet().swd);
+  probe.vendor.SetUsbResetSource(&dap.BusResets());
 #if !defined(CONFIG_FREERTOS_UNICORE) || !CONFIG_FREERTOS_UNICORE
   static_assert(XRDAP_PORT_DEDICATED_SAMPLER_CORE ==
                     ((Config::kSwdCore != Config::kIoCore) ? 1 : 0),
@@ -578,7 +579,6 @@ extern "C" void app_main(void)
       LibXR::ConstRawData{ProbeMac(), 6});
   usb.Init(false);
   usb.Start(false);
-  probe.vendor.SetUsbResetSource(&dap.BusResets());
 
 #if XRDAP_SX_TARGET_UART
   (void)TargetUartService::StartRouter();
