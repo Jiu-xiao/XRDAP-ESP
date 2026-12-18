@@ -62,8 +62,7 @@ class GptimerTick final : public Vendor::TickTimer
       return false;
     }
     const uint32_t u_late = static_cast<uint32_t>(late);
-    const uint32_t elapsed =
-        (u_late >= period_cyc_) ? (1U + u_late / period_cyc_) : 1U;
+    const uint32_t elapsed = (u_late >= period_cyc_) ? (1U + u_late / period_cyc_) : 1U;
     next_deadline_cyc_ += elapsed * period_cyc_;
     vendor_.OnTickPoll(elapsed);
     return true;

@@ -10,12 +10,15 @@
 
 | 用途 | 引脚 |
 |---|---|
-| SWCLK | GPIO5 |
-| SWDIO | GPIO4 |
+| SWCLK / TCK | GPIO5 |
+| SWDIO / TMS | GPIO4 |
+| 目标复位（nRESET） | GPIO6，开漏输出，启动时保持释放 |
+| JTAG | TCK GPIO5、TMS GPIO4、TDI GPIO7、TDO GPIO8 |
+| 目标串口（UART1） | TX GPIO17、RX GPIO18（USB CDC / 无线串口透传） |
 | 原生 USB（板上标 USB 的口） | D- GPIO19、D+ GPIO20 |
 | 串口链路 | UART0（TX GPIO43、RX GPIO44），经板上的 USB 转串口芯片，4 Mbaud |
 | 状态灯 | GPIO48 的 RGB 灯（WS2812），ESP32-S3-DevKitC-1 v1.0 一类的板子 |
-| BOOT 键 | GPIO0，只用于进入下载模式 |
+| BOOT 键 | GPIO0，用于进入下载模式（RADIO 模式下可长按 3 s 配对） |
 
 BOOT 键接在 USB 转串口芯片的自动下载电路上，串口的 DTR、RTS 可以把它拉低，因此它只用于进入下载模式。这块板子的 Wi-Fi 设置用 `xrdap wifi clear` 或命令行 `wifi clear` 清除。
 

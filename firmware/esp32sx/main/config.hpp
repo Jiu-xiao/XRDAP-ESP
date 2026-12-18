@@ -3,10 +3,12 @@
 
 // 带原生 USB OTG 的 ESP32-S2、ESP32-S3 版 XR-DAP 的固定参数；各芯片共用的在
 // probe_config.hpp。板型由 Kconfig 的 XRDAP_BOARD 选（S2 目标只有 S2 板）：
-//   默认：ESP32-S3 开发板，SWCLK GPIO5、SWDIO GPIO4，串口链路走板上 USB 转串口芯片；
-//         GPIO48 的 RGB 灯（WS2812）显示状态。BOOT 键（GPIO0）只用于进下载模式：它接在
-//         USB 转串口芯片的自动下载电路上，串口线的 DTR/RTS 能把它拉低，所以不当运行时
-//         按键；清除 Wi-Fi 用电脑端（命令行 wifi clear 或 0x86）。
+//   默认：ESP32-S3 开发板，SWCLK GPIO5、SWDIO GPIO4、nRESET GPIO6（开漏）、
+//         TDI GPIO7 / TDO GPIO8、UART1（TX GPIO17 / RX GPIO18），串口链路走板上 USB
+//         转串口 芯片；GPIO48 的 RGB 灯（WS2812）显示状态。BOOT
+//         键（GPIO0）只用于进下载模式或 RADIO 模式长按 3 s 配对：它接在 USB
+//         转串口芯片的自动下载电路上，串口线的 DTR/RTS 能把它拉低，所以不当 Wi-Fi
+//         清除键；清除 Wi-Fi 用电脑端（命令行 wifi clear 或 0x86）。
 //   Lite：“高速无线 DAP 调试器 Lite”（ESP32-S3），SWCLK GPIO37；SWDIO 经 SGM3157 模拟
 //         开关接到目标，开关的 IN（GPIO36）固定为低，NC 端的 GPIO47 当双向 SWDIO 用；
 //         没有 USB 转串口芯片，不开串口链路；GPIO48 的 WS2812 显示状态，GPIO21 的按键
@@ -24,12 +26,12 @@
 // Fixed parameters of the XR-DAP firmware for the ESP32-S2 and ESP32-S3 with native USB
 // OTG; shared ones are in probe_config.hpp. The board comes from Kconfig XRDAP_BOARD
 // (the S2 target has only the S2 board):
-//   Default: ESP32-S3 dev board, SWCLK GPIO5, SWDIO GPIO4, serial link through the
-//            on-board USB-UART chip; the RGB LED (WS2812) on GPIO48 shows the state. The
-//            BOOT key (GPIO0) is for download mode only: it sits on the USB-UART
-//            auto-download circuit, where the serial DTR/RTS lines can pull it low, so it
-//            is not a runtime button; Wi-Fi is cleared from the PC (console wifi clear or
-//            0x86).
+//   Default: ESP32-S3 dev board, SWCLK GPIO5, SWDIO GPIO4, open-drain nRESET GPIO6,
+//            TDI GPIO7 / TDO GPIO8, UART1 (TX GPIO17 / RX GPIO18), serial link through
+//            the on-board USB-UART chip; the RGB LED (WS2812) on GPIO48 shows the state.
+//            The BOOT key (GPIO0) is for download mode or 3 s RADIO pairing hold: it sits
+//            on the USB-UART auto-download circuit, where DTR/RTS lines can pull it low,
+//            so Wi-Fi is cleared from the PC (console wifi clear or 0x86).
 //   Lite:    "Wireless DAP Lite" (ESP32-S3), SWCLK GPIO37; SWDIO reaches the target
 //            through an SGM3157 analog switch whose IN (GPIO36) is held low, so GPIO47 on
 //            its NC side serves as the bidirectional SWDIO; no USB-UART chip, so no
@@ -200,12 +202,14 @@ constexpr int kSwdioGpio = 4;
 /// SWDIO 模拟开关的选择脚，-1 表示没有 / Select pin of the SWDIO analog switch; -1 when
 /// there is none.
 constexpr int kSwdioSelectGpio = -1;
-/// 目标 nRESET 引脚，-1 表示没有 / Target nRESET pin; -1 when there is none.
-constexpr int kNresetGpio = -1;
-/// S3 开发板默认关闭 JTAG / JTAG disabled by default on S3 dev board.
-constexpr bool kJtagEnabled = false;
-constexpr int kTdiGpio = -1;
-constexpr int kTdoGpio = -1;
+/// 目标 nRESET 引脚（开漏，上电释放）/ Target nRESET pin (open drain, released at
+/// power-up).
+constexpr int kNresetGpio = 6;
+/// S3 开发板启用 JTAG 支持（TDI GPIO7 / TDO GPIO8）/ Enable JTAG on S3 dev board (TDI
+/// GPIO7 / TDO GPIO8).
+constexpr bool kJtagEnabled = true;
+constexpr int kTdiGpio = 7;
+constexpr int kTdoGpio = 8;
 /// S3 开发板开启 USB CDC 目标串口（UART1 TX=GPIO17 / RX=GPIO18），支持作 RADIO 主机透传 /
 /// Enable target UART passthrough on S3 dev board (UART1 TX=GPIO17 / RX=GPIO18), also
 /// supporting wireless CDC hosting in RADIO mode.
@@ -239,6 +243,8 @@ constexpr bool kRadioMultiPeer = false;
 constexpr uint32_t kWifiClearHoldMs = 5000;
 /// 按住无线配对按键多久才启动配对（独立配对键）/ Hold time to trigger radio pairing.
 constexpr uint32_t kPairHoldMs = 3000;
+/// 按住无线配对按键多久取消当前槽位绑定 / Hold time to clear current slot binding.
+constexpr uint32_t kClearHoldMs = 6000;
 /// Lite 单按键共用时的短按配对窗口下限（2~5 s 松开触发配对）/ Minimum hold time before
 /// release triggers pairing on Lite shared button.
 constexpr uint32_t kLitePairMinHoldMs = 2000;

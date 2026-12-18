@@ -3,7 +3,7 @@
 
 #include "config.hpp"
 
-#if CONFIG_XRDAP_BOARD_XRLINK_S3 || CONFIG_XRDAP_BOARD_S2
+#if !CONFIG_XRDAP_BOARD_LITE
 #include "jtag_adapter.hpp"
 #endif
 
@@ -12,7 +12,7 @@ namespace XrDap
 
 LibXR::Debug::Jtag* CreateSharedJtag(DedicGpioPin& swclk, DedicGpioPin& swdio)
 {
-#if CONFIG_XRDAP_BOARD_XRLINK_S3 || CONFIG_XRDAP_BOARD_S2
+#if !CONFIG_XRDAP_BOARD_LITE
   static SharedJtag jtag(swclk, swdio, Config::kTdiGpio, Config::kTdoGpio,
                          Config::kPadDriveStrength,
                          CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000000U);

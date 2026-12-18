@@ -32,11 +32,21 @@ class RadioStore final : public Radio::Store
   bool Save(const Radio::Settings& settings) override;
 
 #if CONFIG_XRDAP_BOARD_XRLINK_S3
-  /// Load 8-slot peer table for XRLINK-S3, migrating legacy single-peer Settings if
-  /// needed.
-  Radio::PeerTableData LoadPeers(const Radio::Settings& legacy);
+  /// Atomically load unified Settings + 8-slot peer table from single NVS blob `"state"`.
+  void LoadState(Radio::Settings& settings, Radio::PeerTableData& peers);
 
   bool SavePeers(const Radio::PeerTableData& table) override;
+
+  bool SavePeersAndSettings(const Radio::PeerTableData& table,
+                            const Radio::Settings& settings,
+                            Radio::Store& settings_store) override;
+
+ private:
+  bool WriteCombinedState(const Radio::PeerTableData& table,
+                          const Radio::Settings& settings);
+
+  Radio::Settings last_settings_{};
+  Radio::PeerTableData last_peers_{};
 #endif
 
  private:

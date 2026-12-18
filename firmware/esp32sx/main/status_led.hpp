@@ -14,7 +14,8 @@
 namespace XrDap
 {
 
-/// WS2812 状态灯（支持串联多颗同色同步显示）/ WS2812 status light (supports chained LEDs).
+/// WS2812 状态灯（支持串联多颗同色同步显示）/ WS2812 status light (supports chained
+/// LEDs).
 class StatusLed
 {
  public:

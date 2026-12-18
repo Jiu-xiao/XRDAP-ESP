@@ -104,7 +104,7 @@ uint8_t EspRawTransceiver::MapFrequencyToWifiChannel(uint32_t frequency_hz)
 }
 
 IRAM_ATTR uint16_t EspRawTransceiver::Crc16Ccitt(uint16_t seed, const uint8_t* data,
-                                               size_t len)
+                                                 size_t len)
 {
   uint16_t crc = seed;
   for (size_t i = 0; i < len; ++i)
@@ -154,8 +154,8 @@ IRAM_ATTR void EspRawTransceiver::HandleTxDone(const esp_80211_tx_info_t* tx_inf
     {
       const uint32_t dt32 = static_cast<uint32_t>(dt_us);
       uint32_t prev = tx_done_max_us_.load(std::memory_order_relaxed);
-      while (dt32 > prev &&
-             !tx_done_max_us_.compare_exchange_weak(prev, dt32, std::memory_order_relaxed))
+      while (dt32 > prev && !tx_done_max_us_.compare_exchange_weak(
+                                prev, dt32, std::memory_order_relaxed))
       {
       }
     }
@@ -186,8 +186,8 @@ IRAM_ATTR void EspRawTransceiver::HandlePromiscRx(void* buf,
   const auto* pkt = static_cast<const wifi_promiscuous_pkt_t*>(buf);
   bool rx_active = false;
   portENTER_CRITICAL(&rx_mux_);
-  rx_active =
-      rx_enabled_.load(std::memory_order_relaxed) && (pkt->rx_ctrl.channel == cur_wifi_ch_);
+  rx_active = rx_enabled_.load(std::memory_order_relaxed) &&
+              (pkt->rx_ctrl.channel == cur_wifi_ch_);
   if (rx_active)
   {
     last_air_rssi_.store(pkt->rx_ctrl.rssi, std::memory_order_relaxed);
@@ -221,8 +221,7 @@ IRAM_ATTR void EspRawTransceiver::HandlePromiscRx(void* buf,
     return;
   }
   static const DRAM_ATTR uint8_t kBroadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-  if (std::memcmp(&p[4], own_mac_, 6U) != 0 &&
-      std::memcmp(&p[4], kBroadcast, 6U) != 0)
+  if (std::memcmp(&p[4], own_mac_, 6U) != 0 && std::memcmp(&p[4], kBroadcast, 6U) != 0)
   {
     return;
   }
@@ -283,8 +282,8 @@ IRAM_ATTR void EspRawTransceiver::HandlePromiscRx(void* buf,
   else
   {
     const int32_t rssi_raw = pkt->rx_ctrl.rssi;
-    const int8_t rssi_clamped = static_cast<int8_t>(
-        rssi_raw < -127 ? -127 : (rssi_raw > 0 ? 0 : rssi_raw));
+    const int8_t rssi_clamped =
+        static_cast<int8_t>(rssi_raw < -127 ? -127 : (rssi_raw > 0 ? 0 : rssi_raw));
     last_peer_rssi_.store(rssi_clamped, std::memory_order_relaxed);
 
     // Deduplicate 802.11 hardware MAC retries on Retry bit.
@@ -460,9 +459,8 @@ bool EspRawTransceiver::ConfigureAndStartWifi(wifi_phy_rate_t phy_rate, uint8_t 
     return false;
   }
   if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
-      esp_wifi_set_protocol(WIFI_IF_STA,
-                            WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N) !=
-          ESP_OK ||
+      esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G |
+                                             WIFI_PROTOCOL_11N) != ESP_OK ||
       esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20) != ESP_OK)
   {
     return false;
@@ -558,9 +556,9 @@ LibXR::ErrorCode EspRawTransceiver::Start(const Radio::LinkParams& params)
       {
         tx_recovery_pending_ = true;
         recovery_rate_ = cur_rate_;
-        recovery_ch_ =
-            (cur_wifi_ch_ != 0U) ? cur_wifi_ch_
-                                 : MapFrequencyToWifiChannel(active_params_.frequency_hz);
+        recovery_ch_ = (cur_wifi_ch_ != 0U)
+                           ? cur_wifi_ch_
+                           : MapFrequencyToWifiChannel(active_params_.frequency_hz);
         tx_guard_stucks_.fetch_add(1U, std::memory_order_relaxed);
         if (!tx_err_accounted_.exchange(true, std::memory_order_acq_rel))
         {
@@ -651,7 +649,8 @@ LibXR::ErrorCode EspRawTransceiver::Send(const uint8_t* data, uint16_t size)
   {
     Poll();
   }
-  if (tx_recovery_pending_ || !wifi_started_ || !rx_enabled_.load(std::memory_order_relaxed))
+  if (tx_recovery_pending_ || !wifi_started_ ||
+      !rx_enabled_.load(std::memory_order_relaxed))
   {
     return LibXR::ErrorCode::FAILED;
   }
@@ -702,8 +701,9 @@ LibXR::ErrorCode EspRawTransceiver::Send(const uint8_t* data, uint16_t size)
     return LibXR::ErrorCode::OK;
   }
 #endif
-  const esp_err_t err = esp_wifi_80211_tx(
-      WIFI_IF_STA, tx_frame_, static_cast<int>(kMacHdrLen + body_len + kWireCrcLen), true);
+  const esp_err_t err =
+      esp_wifi_80211_tx(WIFI_IF_STA, tx_frame_,
+                        static_cast<int>(kMacHdrLen + body_len + kWireCrcLen), true);
   if (err == ESP_ERR_NO_MEM || err == ESP_ERR_WIFI_WOULD_BLOCK)
   {
     sending_.store(false, std::memory_order_release);
@@ -737,8 +737,9 @@ void EspRawTransceiver::RecoverStuckTx()
   {
     tx_recovery_pending_ = true;
     recovery_rate_ = cur_rate_;
-    recovery_ch_ =
-        (cur_wifi_ch_ != 0U) ? cur_wifi_ch_ : MapFrequencyToWifiChannel(active_params_.frequency_hz);
+    recovery_ch_ = (cur_wifi_ch_ != 0U)
+                       ? cur_wifi_ch_
+                       : MapFrequencyToWifiChannel(active_params_.frequency_hz);
   }
   ResetRxStateLocked(false);
 
@@ -837,7 +838,8 @@ LibXR::ErrorCode EspRawTransceiver::Tune(uint32_t frequency_hz)
 
 int16_t EspRawTransceiver::RssiInstant()
 {
-  if (esp_timer_get_time() - last_air_us_.load(std::memory_order_relaxed) <= kRssiWindowUs)
+  if (esp_timer_get_time() - last_air_us_.load(std::memory_order_relaxed) <=
+      kRssiWindowUs)
   {
     int32_t rssi = last_air_rssi_.load(std::memory_order_relaxed) * 2;
     if (rssi > 40)

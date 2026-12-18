@@ -8,7 +8,7 @@ menu "XR-DAP"
             Pin assignment of the build. See firmware/esp32sx/main/config.hpp.
 
         config XRDAP_BOARD_DEFAULT
-            bool "ESP32-S3 dev board: SWCLK GPIO5, SWDIO GPIO4, serial link on UART0"
+            bool "ESP32-S3 dev board: SWCLK GPIO5, SWDIO GPIO4, nRESET GPIO6, TDI/TDO GPIO7/8, UART1 GPIO17/18, serial link on UART0"
             depends on IDF_TARGET_ESP32S3
 
         config XRDAP_BOARD_LITE

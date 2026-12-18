@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // XR-DAP-S3 / XR-DAP-S2：基于 libxr 的 ESP32-S3、ESP32-S2 CMSIS-DAP 调试探针（芯片原生
 // USB OTG；板型见 config.hpp）。
-//   USB：Bulk v2 的 DAP 接口（支持 SWD，XRLINK-S3/S2 同时支持 JTAG）+ 目标串口透传 CDC
-//        （Lite 板关闭 CDC 以省 DIRAM）。
+//   USB：Bulk v2 的 DAP 接口（支持 SWD，除 Lite 板外同时支持 JTAG）+ 目标串口透传 CDC
+//        （Lite 板关闭 JTAG 与 CDC 以省 DIRAM）。
 //   控制口（EP0 厂商请求 / TCP / 串口）：0x00..0x0F Wi-Fi、0x10..0x3F RadioLink、
 //        0x40 探针诊断快照、0x41 目标串口参数配置。
 //   Wi-Fi：连上热点后提供 TCP 3241（DAP）与 TCP 3242（Raw TCP 目标串口透传）。
@@ -11,7 +11,8 @@
 //
 // XR-DAP-S3 / XR-DAP-S2: CMSIS-DAP debug probe for ESP32-S3 and ESP32-S2 built on libxr
 // (native USB OTG; board configs in config.hpp).
-//   USB:     Bulk v2 DAP interface (SWD, plus JTAG on XRLINK-S3/S2) + target UART CDC
+//   USB:     Bulk v2 DAP interface (SWD, plus JTAG on all boards except Lite) + target
+//   UART CDC
 //            passthrough (omitted on Lite to save DIRAM).
 //   Control: EP0 vendor requests / TCP / serial for Wi-Fi (0x00..0x0F), RadioLink
 //            (0x10..0x3F), probe diagnostics (0x40), and target UART config (0x41).
@@ -26,7 +27,7 @@
 
 #include "config.hpp"
 #include "control_handler.hpp"
-#if CONFIG_XRDAP_BOARD_XRLINK_S3 || CONFIG_XRDAP_BOARD_S2
+#if !CONFIG_XRDAP_BOARD_LITE
 #define XRDAP_SX_JTAG 1
 #include "daplink_v2_profile_jtag.hpp"
 #include "jtag_service.hpp"
@@ -157,7 +158,7 @@ bool StartSerialLink(ProbeCore<DapLink>& probe)
       static_cast<uart_port_t>(Config::kSerialUart), Config::kSerialTxGpio,
       Config::kSerialRxGpio, LibXR::ESP32UART::PIN_NO_CHANGE,
       LibXR::ESP32UART::PIN_NO_CHANGE,
-      /*rx_buffer_size=*/8192, /*tx_buffer_size=*/4096, /*tx_queue_size=*/5,
+      /*rx_buffer_size=*/2048, /*tx_buffer_size=*/2048, /*tx_queue_size=*/5,
       LibXR::UART::Configuration{Config::kSerialBaud, LibXR::UART::Parity::NO_PARITY, 8,
                                  1},
       /*enable_dma=*/false);
@@ -283,7 +284,13 @@ extern "C" void app_main(void)
       [](void* ctx, bool has_peer, const uint8_t* peer_uid)
       { static_cast<EspRawTransceiver*>(ctx)->SetPeerMac(has_peer, peer_uid); },
       &radio_tx);
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  static Radio::Settings radio_settings{};
+  static Radio::PeerTableData radio_peers{};
+  radio_store.LoadState(radio_settings, radio_peers);
+#else
   static Radio::Settings radio_settings = radio_store.Load();
+#endif
   static std::atomic<bool> radio_event{true};
   struct RadioWakeCtx
   {
@@ -391,15 +398,62 @@ extern "C" void app_main(void)
   probe.exec.SetControl(&DispatchControl, &radio_ctrl_hooks);
   dap.BindExecutor(probe.exec);
 #if CONFIG_XRDAP_BOARD_XRLINK_S3
-  static Radio::PeerTableData radio_peers = radio_store.LoadPeers(radio_settings);
   radio_link.BeginWithPeers(radio_settings, radio_peers, radio_store, false);
+  // ESP32-S3 LibXR USB 固定开启 B-session valid（无硬件 VBUS 检测引脚）：
+  // - 纯目标板 3.3V/5V 或充电头上电、以及仅 USB 供电拔线均会自动保持/退回纯远端模式；
+  // - 若目标板同时反灌 3.3V/5V 时热拔掉 PC USB 线，需点按 RST 清除已枚举状态。
+  radio_link.SetUsbHostAttached(false);
 #else
   radio_link.Begin(radio_settings, false);
 #endif
 
   static GptimerTick s3_tick(probe.vendor);
   static std::atomic<bool> radio_pair_req{false};
-  static std::atomic<uint32_t> radio_slot_cycle_req{0U};
+  struct ButtonEventItem
+  {
+    Radio::ButtonEventKind kind = Radio::ButtonEventKind::kPress;
+    uint32_t held_ms = 0U;
+    uint32_t pair_epoch = 0U;
+  };
+  struct ButtonEventQueue
+  {
+    enum : uint8_t
+    {
+      kCap = 16U
+    };
+    ButtonEventItem items[kCap]{};
+    std::atomic<uint8_t> head{0U};
+    std::atomic<uint8_t> tail{0U};
+    std::atomic<bool> overflowed{false};
+
+    void Push(Radio::ButtonEventKind kind, uint32_t held_ms, uint32_t pair_epoch)
+    {
+      const uint8_t h = head.load(std::memory_order_relaxed);
+      const uint8_t next = static_cast<uint8_t>((h + 1U) % kCap);
+      if (next != tail.load(std::memory_order_acquire))
+      {
+        items[h] = {kind, held_ms, pair_epoch};
+        head.store(next, std::memory_order_release);
+      }
+      else
+      {
+        overflowed.store(true, std::memory_order_release);
+      }
+    }
+
+    bool Pop(ButtonEventItem& out)
+    {
+      const uint8_t t = tail.load(std::memory_order_relaxed);
+      if (t == head.load(std::memory_order_acquire))
+      {
+        return false;
+      }
+      out = items[t];
+      tail.store(static_cast<uint8_t>((t + 1U) % kCap), std::memory_order_release);
+      return true;
+    }
+  };
+  static ButtonEventQueue radio_btn_queue{};
   struct S3ExecCtx
   {
     ProbeCore<DapLink>* probe;
@@ -408,15 +462,11 @@ extern "C" void app_main(void)
     EspRawTransceiver* radio_tx;
     std::atomic<bool>* radio_event;
     std::atomic<bool>* pair_req;
-    std::atomic<uint32_t>* slot_cycle_req;
+    ButtonEventQueue* btn_queue;
   };
-  static S3ExecCtx s3_exec_ctx{&probe,
-                               &dap,
-                               &radio_link,
-                               &radio_tx,
-                               &radio_event,
-                               &radio_pair_req,
-                               &radio_slot_cycle_req};
+  static S3ExecCtx s3_exec_ctx{&probe,          &dap,         &radio_link,
+                               &radio_tx,       &radio_event, &radio_pair_req,
+                               &radio_btn_queue};
   const BaseType_t dap_created = xTaskCreatePinnedToCore(
       [](void* arg)
       {
@@ -426,6 +476,9 @@ extern "C" void app_main(void)
         bool radio_busy = ctx->radio->Running();
         constexpr TickType_t kRadioHousekeepingTicks =
             pdMS_TO_TICKS(Config::kRadioPollWaitMs);
+        bool usb_attached = false;
+        bool usb_drop_pending = false;
+        TickType_t usb_drop_since = 0U;
 #if XRDAP_SX_TARGET_UART
         constexpr TickType_t kCdcTxHoldTicks = pdMS_TO_TICKS(5000U);
         bool cdc_tx_recent = false;
@@ -439,19 +492,64 @@ extern "C" void app_main(void)
           {
             (void)ctx->probe->vendor.Sample(s3_tick);
           }
-          if (ctx->slot_cycle_req != nullptr)
+          const TickType_t now_tick_usb = xTaskGetTickCount();
+          if constexpr (Config::kRadioMultiPeer)
           {
-            uint32_t cycles =
-                ctx->slot_cycle_req->exchange(0U, std::memory_order_acq_rel);
-            while (cycles-- > 0U)
+            const bool usb_now = ctx->dap->IsInited();
+            if (usb_now)
             {
-              ctx->radio->CycleSlot();
+              usb_drop_pending = false;
+              if (!usb_attached)
+              {
+                usb_attached = true;
+                ctx->radio->SetUsbHostAttached(true);
+              }
+            }
+            else if (usb_attached)
+            {
+              if (!usb_drop_pending)
+              {
+                usb_drop_pending = true;
+                usb_drop_since = now_tick_usb;
+              }
+              else if (static_cast<TickType_t>(now_tick_usb - usb_drop_since) >=
+                       pdMS_TO_TICKS(500U))
+              {
+                usb_drop_pending = false;
+                usb_attached = false;
+                ctx->radio->SetUsbHostAttached(false);
+              }
+            }
+            if (ctx->btn_queue->overflowed.exchange(false, std::memory_order_acq_rel))
+            {
+              ButtonEventItem discarded{};
+              while (ctx->btn_queue->Pop(discarded))
+              {
+              }
+              ctx->radio->CancelButtonGesture();
+            }
+            else
+            {
+              ButtonEventItem ev{};
+              while (ctx->btn_queue->Pop(ev))
+              {
+                const uint32_t cur_ep = ctx->radio->PairingEpoch();
+                if ((cur_ep & 1U) == 0U && ev.pair_epoch == cur_ep)
+                {
+                  ctx->radio->OnButtonEvent(ev.kind, ev.held_ms);
+                }
+              }
             }
           }
-          if (ctx->pair_req != nullptr &&
-              ctx->pair_req->exchange(false, std::memory_order_acq_rel))
+          else
           {
-            ctx->radio->RequestPairing();
+            (void)usb_attached;
+            (void)usb_drop_since;
+            if (ctx->pair_req != nullptr &&
+                ctx->pair_req->exchange(false, std::memory_order_acq_rel))
+            {
+              ctx->radio->RequestPairing();
+            }
           }
           const TickType_t now_tick = xTaskGetTickCount();
 #if XRDAP_SX_TARGET_UART
@@ -502,7 +600,7 @@ extern "C" void app_main(void)
           const bool allow_usb_step =
               ctx->dap->HasPendingStepCommand() ||
               (!ctx->radio->PipelineActive() && ctx->radio->InFlight() == 0U);
-          const uint32_t wait_ms =
+          uint32_t wait_ms =
               (s3_tick.SpinActive() || ctx->radio->PipelineHot())
                   ? 0U
                   : (ctx->radio->InFlight() > 0U || ctx->radio->PairingActive()
@@ -510,6 +608,10 @@ extern "C" void app_main(void)
                          : ((radio_busy || ctx->radio->PendingPeerSave())
                                 ? Config::kRadioPollWaitMs
                                 : UINT32_MAX));
+          if (usb_drop_pending && wait_ms > 50U)
+          {
+            wait_ms = 50U;
+          }
           ctx->probe->exec.Run(s3_tick, wait_ms, allow_usb_step);
         }
       },
@@ -621,38 +723,48 @@ extern "C" void app_main(void)
     struct PairButtonCtx
     {
       std::atomic<bool>* pair_req;
-      std::atomic<uint32_t>* slot_cycle_req;
+      ButtonEventQueue* btn_queue;
+      S3RadioLink* radio;
       DapLink* dap;
     };
-    static PairButtonCtx pair_ctx{&radio_pair_req, &radio_slot_cycle_req, &dap};
-    constexpr uint32_t pair_hold_ms =
-        (Config::kPairButtonGpio == Config::kWifiButtonGpio && !Config::kRadioMultiPeer)
-            ? Config::kLitePairMinHoldMs
-            : Config::kPairHoldMs;
-    constexpr uint32_t short_hold_ms =
-        Config::kRadioMultiPeer ? Config::kSlotShortPressMs : 0U;
-    auto on_short = [](void* c)
+    static PairButtonCtx pair_ctx{&radio_pair_req, &radio_btn_queue, &radio_link, &dap};
+    if constexpr (Config::kRadioMultiPeer)
     {
-      auto* bc = static_cast<PairButtonCtx*>(c);
-      if (bc->slot_cycle_req != nullptr)
+      static HoldButton pair_hold(
+          Config::kPairButtonGpio, Config::kPairHoldMs, 0U,
+          [](void* c, HoldButtonEvent ev, uint32_t held_ms, uint32_t press_epoch)
+          {
+            auto* bc = static_cast<PairButtonCtx*>(c);
+            const auto kind = static_cast<Radio::ButtonEventKind>(ev);
+            bc->btn_queue->Push(kind, held_ms, press_epoch);
+            bc->dap->WakeStep(false);
+          },
+          &pair_ctx, 40U, [](void* c) -> uint32_t
+          { return static_cast<PairButtonCtx*>(c)->radio->PairingEpoch(); });
+      if (pair_hold.Start(0))
       {
-        bc->slot_cycle_req->fetch_add(1U, std::memory_order_acq_rel);
-        bc->dap->WakeStep(false);
+        button = &pair_hold;
       }
-    };
-    static HoldButton pair_hold(
-        Config::kPairButtonGpio, pair_hold_ms,
-        [](void* c)
-        {
-          auto* bc = static_cast<PairButtonCtx*>(c);
-          bc->pair_req->store(true, std::memory_order_release);
-          bc->dap->WakeStep(false);
-        },
-        &pair_ctx, short_hold_ms,
-        Config::kRadioMultiPeer ? static_cast<HoldButton::HoldFn>(on_short) : nullptr);
-    if (pair_hold.Start(0))
+    }
+    else
     {
-      button = &pair_hold;
+      constexpr uint32_t pair_hold_ms =
+          (Config::kPairButtonGpio == Config::kWifiButtonGpio)
+              ? Config::kLitePairMinHoldMs
+              : Config::kPairHoldMs;
+      static HoldButton pair_hold(
+          Config::kPairButtonGpio, pair_hold_ms,
+          [](void* c)
+          {
+            auto* bc = static_cast<PairButtonCtx*>(c);
+            bc->pair_req->store(true, std::memory_order_release);
+            bc->dap->WakeStep(false);
+          },
+          &pair_ctx);
+      if (pair_hold.Start(0))
+      {
+        button = &pair_hold;
+      }
     }
   }
 #else
@@ -682,12 +794,18 @@ extern "C" void app_main(void)
   static StatusLed led(Config::kStatusLedGpio, Config::kStatusLedCount,
                        Config::kStatusLedPeak);
 #if CONFIG_XRDAP_BOARD_XRLINK_S3
+  static bool panel_prev_usb = false;
   static StatusPanel panel(
       led, probe.activity,
       [](void*) -> RmlinkLedInput
       {
         RmlinkLedInput in{};
         in.usb_inited = dap.IsInited();
+        if (in.usb_inited != panel_prev_usb)
+        {
+          panel_prev_usb = in.usb_inited;
+          dap.WakeStep(false);
+        }
         in.restart_pending = RestartPending();
         in.button_held = (button != nullptr && button->Held());
         in.button_hold_ms =
@@ -695,16 +813,32 @@ extern "C" void app_main(void)
 #if CONFIG_XRDAP_MODE_RADIO
         in.radio_mode = true;
         in.pair_hold_ms = Config::kPairHoldMs;
-        const auto snap = radio_link.ReadStatusSnapshot();
+        in.clear_hold_ms = Config::kClearHoldMs;
+        static S3RadioLink::StatusSnapshot panel_last_snap{};
+        S3RadioLink::StatusSnapshot snap{};
+        if (radio_link.TryReadStatusSnapshot(snap))
+        {
+          panel_last_snap = snap;
+        }
+        else
+        {
+          snap = panel_last_snap;
+        }
         in.role = static_cast<uint8_t>(snap.role);
         in.role_setting = static_cast<uint8_t>(snap.role_setting);
         in.pair_state = static_cast<uint8_t>(snap.pair_state);
         in.remote_active = snap.remote_active;
         in.host_wireless_active = snap.host_wireless_active;
+        in.pure_remote_mode = snap.pure_remote_mode;
+        in.effective_valid = snap.effective_valid;
         in.active_slot = snap.active_slot;
         in.valid_mask = snap.valid_mask;
         in.online_mask = snap.online_mask;
         in.slot_switch_seq = snap.slot_switch_seq;
+        in.gesture_stage = static_cast<uint8_t>(snap.gesture_stage);
+        in.gesture_slot_valid = snap.gesture_slot_valid;
+        in.clear_feedback_seq = snap.clear_feedback_seq;
+        in.clear_feedback_cleared = snap.clear_feedback_cleared;
 #else
         in.radio_mode = false;
         in.wifi_link =

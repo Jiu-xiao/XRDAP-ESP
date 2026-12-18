@@ -29,6 +29,7 @@ struct RmlinkLedInput
   bool button_held = false;
   uint16_t button_hold_ms = 0U;
   uint16_t pair_hold_ms = 3000U;
+  uint16_t clear_hold_ms = 6000U;
 
   /// Radio::Role: 0=LOCAL, 1=HOST, 2=REMOTE
   uint8_t role = 0U;
@@ -39,10 +40,16 @@ struct RmlinkLedInput
 
   bool remote_active = false;
   bool host_wireless_active = false;
+  bool pure_remote_mode = false;
+  bool effective_valid = false;
   uint8_t active_slot = 0U;
   uint8_t valid_mask = 0U;
   uint8_t online_mask = 0U;
   uint32_t slot_switch_seq = 0U;
+  uint8_t gesture_stage = 0U;
+  bool gesture_slot_valid = false;
+  uint32_t clear_feedback_seq = 0U;
+  bool clear_feedback_cleared = false;
 
   /// Wi-Fi 模式下的链路状态（!radio_mode 时使用）/ Link classification in Wi-Fi mode.
   Light::Link wifi_link = Light::Link::NONE;
@@ -72,9 +79,13 @@ class RmlinkLedEngine
   static constexpr uint32_t kSwitchAccentMs = 550U;
   static constexpr uint32_t kPairDoneMs = 1200U;
   static constexpr uint32_t kPairFailedMs = 900U;
+  static constexpr uint32_t kClearFlashMs = 700U;
+  static constexpr uint32_t kCancelFadeMs = 400U;
 
   void TrackTransitions(const RmlinkLedInput& in, uint32_t now_ms);
   uint32_t UpdatePulse(const RmlinkLedInput& in, uint32_t now_ms);
+  bool ComputeHoldOverlay(const RmlinkLedInput& in, uint32_t t_ms, Light::Rgb& color,
+                          uint32_t& lvl) const;
 
   void RenderBoot(uint32_t t_ms, Light::Rgb out[kLedCount]) const;
   void RenderRestart(Light::Rgb out[kLedCount]) const;
@@ -90,11 +101,20 @@ class RmlinkLedEngine
   uint32_t start_ms_ = 0U;
   uint32_t pulse_ms_ = 0U;
   uint32_t seen_commands_ = 0U;
+  bool boot_done_ = false;
   bool pulse_pending_ = false;
+  bool pulse_active_ = false;
 
   bool seq_init_ = false;
+  bool switch_active_ = false;
   uint32_t last_switch_seq_ = 0U;
   uint32_t switch_until_ms_ = 0U;
+
+  bool clear_seq_init_ = false;
+  bool clear_feedback_active_ = false;
+  uint32_t last_clear_seq_ = 0U;
+  uint32_t clear_feedback_until_ms_ = 0U;
+  bool clear_feedback_was_cleared_ = false;
 
   uint8_t prev_pair_state_ = 0U;
   uint32_t pair_feedback_until_ms_ = 0U;

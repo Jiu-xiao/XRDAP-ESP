@@ -29,7 +29,8 @@ namespace XrDap::Port
 /// have enough RAM for 16 KB.
 #if CONFIG_IDF_TARGET_ESP32S2
 inline constexpr uint32_t kRingBytes = 4096U;
-#elif CONFIG_IDF_TARGET_ESP32S3 && defined(CONFIG_XRDAP_MODE_RADIO) && CONFIG_XRDAP_MODE_RADIO
+#elif CONFIG_IDF_TARGET_ESP32S3 && defined(CONFIG_XRDAP_MODE_RADIO) && \
+    CONFIG_XRDAP_MODE_RADIO
 inline constexpr uint32_t kRingBytes = 32768U;
 #else
 inline constexpr uint32_t kRingBytes = 16384U;

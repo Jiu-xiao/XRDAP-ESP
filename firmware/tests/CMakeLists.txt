@@ -32,6 +32,7 @@ add_executable(xrdap_esp_tests
     test_wifi_posted.cpp
     test_dap_tcp.cpp
     test_link_state.cpp
+    test_hold_button_fsm.cpp
     test_rmlink_led.cpp
     test_timer_deadline.cpp
     test_serial_mux.cpp

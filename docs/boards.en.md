@@ -10,12 +10,15 @@ Firmware `xrdap-esp32-s3.bin`, for ESP32-S3 boards with a USB-to-serial chip (CH
 
 | Use | Pin |
 |---|---|
-| SWCLK | GPIO5 |
-| SWDIO | GPIO4 |
+| SWCLK / TCK | GPIO5 |
+| SWDIO / TMS | GPIO4 |
+| Target reset (nRESET) | GPIO6, open drain, released at start-up |
+| JTAG | TCK GPIO5, TMS GPIO4, TDI GPIO7, TDO GPIO8 |
+| Target UART (UART1) | TX GPIO17, RX GPIO18 (USB CDC / wireless UART passthrough) |
 | Native USB (the port marked USB) | D- GPIO19, D+ GPIO20 |
 | Serial link | UART0 (TX GPIO43, RX GPIO44), through the on-board USB-to-serial chip, 4 Mbaud |
 | Status light | The RGB LED (WS2812) on GPIO48, on boards like the ESP32-S3-DevKitC-1 v1.0 |
-| BOOT key | GPIO0, for download mode only |
+| BOOT key | GPIO0, download mode at reset (or 3 s hold for RADIO pairing) |
 
 The BOOT key sits on the auto-download circuit of the USB-to-serial chip, where the serial DTR and RTS lines can pull it low, so it serves download mode only. On this board the Wi-Fi settings are removed with `xrdap wifi clear` or the console command `wifi clear`.
 

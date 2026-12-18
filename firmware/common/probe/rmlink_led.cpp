@@ -18,6 +18,10 @@ constexpr uint8_t kPairRunning = 1U;
 constexpr uint8_t kPairDone = 2U;
 constexpr uint8_t kPairFailed = 3U;
 
+constexpr uint8_t kGesturePressed = 1U;
+constexpr uint8_t kGestureReadyToPair = 2U;
+constexpr uint8_t kGestureConsumed6s = 3U;
+
 constexpr uint32_t kButtonChargeDelayMs = 250U;
 
 // 256 级 Gamma 2.2 查找表：输入 0..255 线性通道值，输出感知线性的 PWM 占空比。
@@ -145,6 +149,30 @@ void RmlinkLedEngine::TrackTransitions(const RmlinkLedInput& in, uint32_t now_ms
   {
     last_switch_seq_ = in.slot_switch_seq;
     switch_until_ms_ = now_ms + kSwitchAccentMs;
+    switch_active_ = true;
+  }
+  if (switch_active_ && static_cast<int32_t>(switch_until_ms_ - now_ms) <= 0)
+  {
+    switch_active_ = false;
+  }
+
+  if (!clear_seq_init_)
+  {
+    clear_seq_init_ = true;
+    last_clear_seq_ = in.clear_feedback_seq;
+  }
+  else if (in.clear_feedback_seq != last_clear_seq_)
+  {
+    last_clear_seq_ = in.clear_feedback_seq;
+    clear_feedback_was_cleared_ = in.clear_feedback_cleared;
+    clear_feedback_until_ms_ =
+        now_ms + (in.clear_feedback_cleared ? kClearFlashMs : kCancelFadeMs);
+    clear_feedback_active_ = true;
+  }
+  if (clear_feedback_active_ &&
+      static_cast<int32_t>(clear_feedback_until_ms_ - now_ms) <= 0)
+  {
+    clear_feedback_active_ = false;
   }
 
   if (in.pair_state != prev_pair_state_)
@@ -166,23 +194,41 @@ void RmlinkLedEngine::TrackTransitions(const RmlinkLedInput& in, uint32_t now_ms
     }
     prev_pair_state_ = in.pair_state;
   }
+  if (pair_feedback_state_ != 0U &&
+      static_cast<int32_t>(pair_feedback_until_ms_ - now_ms) <= 0)
+  {
+    pair_feedback_state_ = 0U;
+  }
 }
 
 uint32_t RmlinkLedEngine::UpdatePulse(const RmlinkLedInput& in, uint32_t now_ms)
 {
-  const uint32_t boot_elapsed = now_ms - start_ms_;
+  if (!boot_done_ && (now_ms - start_ms_ >= kBootMs))
+  {
+    boot_done_ = true;
+  }
   if (in.dap.commands != seen_commands_)
   {
     seen_commands_ = in.dap.commands;
-    pulse_pending_ = boot_elapsed >= kBootMs;
+    pulse_pending_ = boot_done_;
   }
-  if (pulse_pending_ && now_ms - pulse_ms_ >= kPulseMs)
+  if (pulse_pending_ && (!pulse_active_ || now_ms - pulse_ms_ >= kPulseMs))
   {
     pulse_ms_ = now_ms;
     pulse_pending_ = false;
+    pulse_active_ = true;
+  }
+  if (!pulse_active_)
+  {
+    return 0U;
   }
   const uint32_t age = now_ms - pulse_ms_;
-  return (age < kPulseMs) ? (1000U - age * 1000U / kPulseMs) : 0U;
+  if (age >= kPulseMs)
+  {
+    pulse_active_ = false;
+    return 0U;
+  }
+  return 1000U - age * 1000U / kPulseMs;
 }
 
 void RmlinkLedEngine::RenderBoot(uint32_t t_ms, Light::Rgb out[kLedCount]) const
@@ -241,19 +287,75 @@ void RmlinkLedEngine::RenderPairing(const RmlinkLedInput& in, uint32_t now_ms,
   }
 }
 
+bool RmlinkLedEngine::ComputeHoldOverlay(const RmlinkLedInput& in, uint32_t t_ms,
+                                         Light::Rgb& color, uint32_t& lvl) const
+{
+  (void)t_ms;
+  // 严格以 Core 锁存且带代次校验的 gesture_stage 为准，手势被切槽/拔插/外部操作取消或
+  // 已触发 3 s 动作后，即使按住按键未松手也不再显示蓄力提示。
+  if (!in.button_held)
+  {
+    return false;
+  }
+  if (in.gesture_stage == kGesturePressed && in.button_hold_ms >= kButtonChargeDelayMs &&
+      in.pair_hold_ms > kButtonChargeDelayMs)
+  {
+    const uint32_t span = in.pair_hold_ms - kButtonChargeDelayMs;
+    const uint32_t clamped = std::min<uint32_t>(in.button_hold_ms, in.pair_hold_ms);
+    const uint32_t prog = clamped - kButtonChargeDelayMs;
+    const uint32_t hold_pm = std::min<uint32_t>(1000U, (prog * 1000U) / span);
+    color = in.gesture_slot_valid ? kCoralRed : kWarmAmber;
+    lvl = 300U + (650U * hold_pm) / 1000U;
+    return true;
+  }
+  return false;
+}
+
 void RmlinkLedEngine::RenderRemoteWave(const RmlinkLedInput& in, uint32_t now_ms,
                                        uint32_t pulse, Light::Rgb out[kLedCount]) const
 {
   const uint32_t t = now_ms - start_ms_;
-  const Light::Rgb base = in.remote_active ? kMintTeal : kSoftLavender;
-  const uint32_t period = in.remote_active ? 1400U : 2600U;
-  const uint32_t low = in.remote_active ? 320U : 160U;
-  const uint32_t high = in.remote_active ? 860U : 680U;
+  const bool paired = in.effective_valid || (in.valid_mask != 0U);
+  Light::Rgb base = in.remote_active ? kEmerald : (paired ? kSoftLavender : kWarmAmber);
+  uint32_t period = in.remote_active ? 1300U : (paired ? 2600U : 2200U);
+  uint32_t low = in.remote_active ? 380U : 180U;
+  uint32_t high = in.remote_active ? 900U : 680U;
+
+  Light::Rgb hold_color{};
+  uint32_t hold_lvl = 0U;
+  const bool has_hold = ComputeHoldOverlay(in, t, hold_color, hold_lvl);
+
+  const int32_t clr_rem = clear_feedback_active_
+                              ? static_cast<int32_t>(clear_feedback_until_ms_ - now_ms)
+                              : 0;
+  const bool show_clr = clear_feedback_active_ && clr_rem > 0;
+
   for (uint8_t col = 0U; col < 4U; ++col)
   {
     const uint32_t wave = Breath(t + col * (period / 5U), period, low, high);
-    const uint32_t lvl = std::min<uint32_t>(1000U, wave + pulse * 380U / 1000U);
-    const Light::Rgb tint = MixColor(base, kIceWhite, pulse / 3U);
+    uint32_t lvl = std::min<uint32_t>(1000U, wave + pulse * 380U / 1000U);
+    Light::Rgb tint = MixColor(base, kIceWhite, pulse / 3U);
+    if (has_hold)
+    {
+      tint = hold_color;
+      lvl = hold_lvl;
+    }
+    else if (show_clr)
+    {
+      const uint32_t rem = static_cast<uint32_t>(clr_rem);
+      if (clear_feedback_was_cleared_)
+      {
+        const uint32_t elapsed = (rem < kClearFlashMs) ? (kClearFlashMs - rem) : 0U;
+        const bool on_half = ((elapsed / 175U) % 2U) == 0U;
+        tint = kCoralRed;
+        lvl = on_half ? 900U : 80U;
+      }
+      else
+      {
+        tint = kSoftLavender;
+        lvl = (rem * 320U) / kCancelFadeMs;
+      }
+    }
     const Light::Rgb px = ScaleLinear(tint, lvl, 108U);
     out[col] = px;
     out[col + 4U] = px;
@@ -271,15 +373,9 @@ void RmlinkLedEngine::RenderHostSlots(const RmlinkLedInput& in, uint32_t now_ms,
   const int32_t fb_rem = static_cast<int32_t>(pair_feedback_until_ms_ - now_ms);
   const bool show_pair_fb = pair_feedback_state_ != 0U && fb_rem > 0;
 
-  // 正在长按蓄力准备进入配对：活动槽逐步转为琥珀升温。
-  uint32_t hold_pm = 0U;
-  if (in.button_held && in.button_hold_ms >= kButtonChargeDelayMs &&
-      in.pair_hold_ms > kButtonChargeDelayMs)
-  {
-    const uint32_t span = in.pair_hold_ms - kButtonChargeDelayMs;
-    const uint32_t prog = in.button_hold_ms - kButtonChargeDelayMs;
-    hold_pm = std::min<uint32_t>(1000U, (prog * 1000U) / span);
-  }
+  Light::Rgb hold_color{};
+  uint32_t hold_lvl = 0U;
+  const bool has_hold = ComputeHoldOverlay(in, t, hold_color, hold_lvl);
 
   for (uint8_t i = 0U; i < kLedCount; ++i)
   {
@@ -295,7 +391,7 @@ void RmlinkLedEngine::RenderHostSlots(const RmlinkLedInput& in, uint32_t now_ms,
       }
       else if (is_online)
       {
-        out[i] = ScaleLinear(kMintTeal, 280U, kPixelPeak);
+        out[i] = ScaleLinear(kEmerald, 280U, kPixelPeak);
       }
       else
       {
@@ -315,11 +411,11 @@ void RmlinkLedEngine::RenderHostSlots(const RmlinkLedInput& in, uint32_t now_ms,
       continue;
     }
 
-    // 活动槽主色与亮度计算
-    Light::Rgb base = kIceCyan;
+    // 活动槽主色与亮度计算（收紧为 4 组高区分度色系）
+    Light::Rgb base = kDeepAzure;
     uint32_t lvl = 0U;
     const bool wired_session =
-        in.dap.wired || (in.role == kRoleLocal && !active_valid && in.dap.connected);
+        in.dap.wired || (in.role == kRoleLocal && in.usb_inited && in.dap.connected);
 
     if (in.host_wireless_active || in.role == kRoleHost)
     {
@@ -331,7 +427,7 @@ void RmlinkLedEngine::RenderHostSlots(const RmlinkLedInput& in, uint32_t now_ms,
       lvl = 680U + (320U * pulse) / 1000U;
       base = MixColor(base, kIceWhite, (pulse * 420U) / 1000U);
     }
-    else if (wired_session || (in.role == kRoleLocal && active_valid && in.usb_inited))
+    else if (wired_session)
     {
       base = kEmerald;
       lvl = 620U + (380U * pulse) / 1000U;
@@ -339,28 +435,48 @@ void RmlinkLedEngine::RenderHostSlots(const RmlinkLedInput& in, uint32_t now_ms,
     }
     else if (active_valid)
     {
-      base = is_online ? kMintTeal : kIceCyan;
+      base = is_online ? kEmerald : MixColor(kDeepAzure, kIceWhite, 450U);
       lvl = Breath(t, 2200U, 360U, 920U);
     }
     else
     {
-      // 空槽停靠位：柔和琥珀呼吸，提示“此处为空，长按 3 s 可写入本槽”。
+      // 空槽停靠位：柔和琥珀呼吸，提示“此处为空，长按 3~6 s 可写入本槽”。
       base = kWarmAmber;
       lvl = Breath(t, 2000U, 260U, 820U);
     }
 
-    if (hold_pm > 0U)
+    if (has_hold)
     {
-      base = MixColor(base, kWarmAmber, hold_pm);
-      lvl = std::max<uint32_t>(lvl, 450U + (550U * hold_pm) / 1000U);
+      base = hold_color;
+      lvl = std::max<uint32_t>(lvl, hold_lvl);
     }
 
-    const int32_t sw_rem = static_cast<int32_t>(switch_until_ms_ - now_ms);
-    if (sw_rem > 0)
+    const int32_t sw_rem =
+        switch_active_ ? static_cast<int32_t>(switch_until_ms_ - now_ms) : 0;
+    if (switch_active_ && sw_rem > 0)
     {
       const uint32_t pop_pm = static_cast<uint32_t>(sw_rem) * 1000U / kSwitchAccentMs;
       base = MixColor(base, kIceWhite, pop_pm * 650U / 1000U);
       lvl = std::max<uint32_t>(lvl, 700U + 300U * pop_pm / 1000U);
+    }
+
+    const int32_t clr_rem = clear_feedback_active_
+                                ? static_cast<int32_t>(clear_feedback_until_ms_ - now_ms)
+                                : 0;
+    if (clear_feedback_active_ && clr_rem > 0)
+    {
+      const uint32_t rem = static_cast<uint32_t>(clr_rem);
+      if (clear_feedback_was_cleared_)
+      {
+        const uint32_t elapsed = (rem < kClearFlashMs) ? (kClearFlashMs - rem) : 0U;
+        const bool on_half = ((elapsed / 175U) % 2U) == 0U;
+        base = kCoralRed;
+        lvl = on_half ? 950U : 80U;
+      }
+      else
+      {
+        lvl = (rem * 450U) / kCancelFadeMs;
+      }
     }
 
     out[i] = ScaleLinear(base, lvl, kPixelPeak);
@@ -408,7 +524,7 @@ void RmlinkLedEngine::RenderWifiWave(const RmlinkLedInput& in, uint32_t now_ms,
   }
   else if (in.wifi_link == Light::Link::WIRED)
   {
-    base = kEmerald;
+    base = kCoralRed;
     period = 1800U;
     low = 420U;
     high = 820U;
@@ -419,6 +535,13 @@ void RmlinkLedEngine::RenderWifiWave(const RmlinkLedInput& in, uint32_t now_ms,
     period = 1800U;
     low = 420U;
     high = 850U;
+  }
+  else if (in.wifi_link == Light::Link::JOINING)
+  {
+    base = kSoftLavender;
+    period = 1000U;
+    low = 180U;
+    high = 800U;
   }
 
   for (uint8_t col = 0U; col < 4U; ++col)
@@ -439,7 +562,7 @@ void RmlinkLedEngine::Update(const RmlinkLedInput& in, uint32_t now_ms,
   const uint32_t t = now_ms - start_ms_;
 
   Light::Rgb linear[kLedCount]{};
-  if (t < kBootMs)
+  if (!boot_done_ && t < kBootMs)
   {
     RenderBoot(t, linear);
   }
@@ -455,7 +578,7 @@ void RmlinkLedEngine::Update(const RmlinkLedInput& in, uint32_t now_ms,
   {
     RenderPairing(in, now_ms, linear);
   }
-  else if (in.role_setting == kRoleSetRemote || in.remote_active)
+  else if (in.role_setting == kRoleSetRemote || in.pure_remote_mode || in.remote_active)
   {
     RenderRemoteWave(in, now_ms, pulse, linear);
   }
