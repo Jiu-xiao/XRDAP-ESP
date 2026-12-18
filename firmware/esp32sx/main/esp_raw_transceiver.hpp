@@ -25,13 +25,17 @@ class EspRawTransceiver
 
   struct ChannelProfile
   {
-    static constexpr uint8_t kScanFirst = 20U;  // Ch 1 (2412 MHz)
-    static constexpr uint8_t kScanLast = 140U;  // Ch 13 (2472 MHz)
-    static constexpr uint8_t kScanStep = 10U;   // 5 MHz (one point per Wi-Fi channel)
+    static constexpr uint8_t kScanCount = 4U;
+    static constexpr uint8_t ScanChannel(uint8_t idx)
+    {
+      constexpr uint8_t kOrtho[4] = {20U, 70U, 120U, 140U};  // Wi-Fi Ch 1 / 6 / 11 / 13
+      return kOrtho[idx % 4U];
+    }
     static constexpr uint8_t kScanPasses = 4U;
     static constexpr uint32_t kSettleUs = 300U;
-    static constexpr uint32_t kDwellUs = 6'000U;  // 13 * 4 * 6.3 ms ~ 328 ms (< 1 s USB)
-    static constexpr uint8_t kBanSpan = 25U;      // +/-12 MHz: cover Ch +/-2 neighbors
+    static constexpr uint32_t kDwellUs =
+        20'000U;                              // 80 ms/ch, 4*4*20.3 ms ~ 325 ms (< 1 s)
+    static constexpr uint8_t kBanSpan = 10U;  // ban only the failing Wi-Fi channel
   };
 
   static constexpr uint16_t kMaxPayload = 1032U;
