@@ -26,6 +26,22 @@ void StatusPanel::TaskEntry(void* arg) { static_cast<StatusPanel*>(arg)->Run(); 
 
 void StatusPanel::Run()
 {
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  if (rmlink_inputs_ != nullptr)
+  {
+    RmlinkLedEngine engine(NowMs());
+    for (;;)
+    {
+      vTaskDelay(pdMS_TO_TICKS(kTickMs));
+      const uint32_t now = NowMs();
+      RmlinkLedInput in = rmlink_inputs_(ctx_);
+      in.dap = dap_.Read(now);
+      Light::Rgb pixels[RmlinkLedEngine::kLedCount]{};
+      engine.Update(in, now, pixels);
+      led_.ShowPixels(pixels, RmlinkLedEngine::kLedCount);
+    }
+  }
+#endif
   Light::StatusLight rule(NowMs());
   for (;;)
   {

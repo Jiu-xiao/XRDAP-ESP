@@ -26,10 +26,14 @@ class StatusLed
   /// @param peak 峰值亮度（0..255）/ Peak brightness level (0..255).
   explicit StatusLed(int gpio, uint32_t count = 1U, uint32_t peak = 96U);
 
-  /// @brief 显示一帧 / Show one frame.
+  /// @brief 显示一帧（所有灯珠同色）/ Show one frame (shared across pixels).
   /// @note 非线程安全，只由刷新任务调用 / Not thread-safe; called by the refresh task
   ///       only.
   void Show(const Light::Frame& frame);
+
+  /// @brief 逐像素显示已做伽马校正和功耗限幅的 RGB 数组 / Show per-pixel pre-scaled RGB
+  ///        array across the strip (used by XRLINK-S3 8-LED engine).
+  void ShowPixels(const Light::Rgb* pixels, uint32_t count);
 
  private:
   led_strip_handle_t strip_ = nullptr;

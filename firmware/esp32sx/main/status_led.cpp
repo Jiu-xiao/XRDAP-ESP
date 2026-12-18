@@ -55,4 +55,22 @@ void StatusLed::Show(const Light::Frame& f)
   led_strip_refresh(strip_);
 }
 
+void StatusLed::ShowPixels(const Light::Rgb* pixels, uint32_t count)
+{
+  if (strip_ == nullptr || pixels == nullptr)
+  {
+    return;
+  }
+  const uint32_t n = (count < count_) ? count : count_;
+  for (uint32_t i = 0; i < n; ++i)
+  {
+    led_strip_set_pixel(strip_, i, pixels[i].r, pixels[i].g, pixels[i].b);
+  }
+  for (uint32_t i = n; i < count_; ++i)
+  {
+    led_strip_set_pixel(strip_, i, 0, 0, 0);
+  }
+  led_strip_refresh(strip_);
+}
+
 }  // namespace XrDap

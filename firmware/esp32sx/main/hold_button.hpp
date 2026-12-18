@@ -44,6 +44,8 @@ class HoldButton
   /// 按键是否正被按住，可在任意任务调用 / Whether the button is being held; callable from
   /// any task.
   bool Held() const { return held_.load(std::memory_order_relaxed); }
+  /// 当前连续按住的毫秒数，可在任意任务调用 / Continuous hold duration (ms).
+  uint32_t HeldMs() const { return held_ms_.load(std::memory_order_relaxed); }
 
  private:
   static void TaskEntry(void* arg);
@@ -56,6 +58,7 @@ class HoldButton
   uint32_t short_hold_ms_ = 0U;
   HoldFn on_short_ = nullptr;
   std::atomic<bool> held_{false};
+  std::atomic<uint32_t> held_ms_{0U};
 };
 
 }  // namespace XrDap

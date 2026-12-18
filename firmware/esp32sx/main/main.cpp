@@ -62,6 +62,7 @@
 #if CONFIG_XRDAP_MODE_RADIO
 #include "esp_raw_transceiver.hpp"
 #include "radio_store.hpp"
+#include "xrdap/radio/peer_table.hpp"
 #include "xrdap/radio/radio_link.hpp"
 #endif
 #include "xrdap/serial/serial_link.hpp"
@@ -266,7 +267,9 @@ extern "C" void app_main(void)
   static constexpr uint8_t kUidTag[6] = {'X', 'R', 'S', '3', '0', '6'};
   std::memcpy(radio_uid + 6U, kUidTag, 6U);
 
-  using S3RadioLink = Radio::RadioLink<EspRawTransceiver, Executor<DapLink>, 4>;
+  using S3RadioLink =
+      Radio::RadioLink<EspRawTransceiver, Executor<DapLink>, 4, Radio::kUartMaxChunk,
+                       Config::kRadioMultiPeer ? Radio::kMaxPeerSlots : 1U>;
   static EspRawTransceiver radio_tx;
   static RadioStore radio_store;
   static S3RadioLink radio_link(radio_tx, probe.exec, radio_store, radio_uid);
@@ -276,15 +279,11 @@ extern "C" void app_main(void)
       [](void* ctx, uint32_t epoch, const uint8_t* resp, uint16_t len) -> bool
       { return static_cast<DapLink*>(ctx)->SubmitAsyncResponse(epoch, resp, len); },
       &dap);
-  static Radio::Settings radio_settings = radio_store.Load();
-  if (radio_settings.paired != 0U)
-  {
-    radio_tx.SetPeerMac(true, radio_settings.peer_uid);
-  }
-  radio_store.SetOnSave(
-      [](void* ctx, const Radio::Settings& s)
-      { static_cast<EspRawTransceiver*>(ctx)->SetPeerMac(s.paired != 0U, s.peer_uid); },
+  radio_link.SetPeerMacHook(
+      [](void* ctx, bool has_peer, const uint8_t* peer_uid)
+      { static_cast<EspRawTransceiver*>(ctx)->SetPeerMac(has_peer, peer_uid); },
       &radio_tx);
+  static Radio::Settings radio_settings = radio_store.Load();
   static std::atomic<bool> radio_event{true};
   struct RadioWakeCtx
   {
@@ -391,10 +390,16 @@ extern "C" void app_main(void)
 
   probe.exec.SetControl(&DispatchControl, &radio_ctrl_hooks);
   dap.BindExecutor(probe.exec);
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  static Radio::PeerTableData radio_peers = radio_store.LoadPeers(radio_settings);
+  radio_link.BeginWithPeers(radio_settings, radio_peers, radio_store, false);
+#else
   radio_link.Begin(radio_settings, false);
+#endif
 
   static GptimerTick s3_tick(probe.vendor);
   static std::atomic<bool> radio_pair_req{false};
+  static std::atomic<uint32_t> radio_slot_cycle_req{0U};
   struct S3ExecCtx
   {
     ProbeCore<DapLink>* probe;
@@ -403,9 +408,15 @@ extern "C" void app_main(void)
     EspRawTransceiver* radio_tx;
     std::atomic<bool>* radio_event;
     std::atomic<bool>* pair_req;
+    std::atomic<uint32_t>* slot_cycle_req;
   };
-  static S3ExecCtx s3_exec_ctx{&probe,    &dap,         &radio_link,
-                               &radio_tx, &radio_event, &radio_pair_req};
+  static S3ExecCtx s3_exec_ctx{&probe,
+                               &dap,
+                               &radio_link,
+                               &radio_tx,
+                               &radio_event,
+                               &radio_pair_req,
+                               &radio_slot_cycle_req};
   const BaseType_t dap_created = xTaskCreatePinnedToCore(
       [](void* arg)
       {
@@ -427,6 +438,15 @@ extern "C" void app_main(void)
           if (ctx->probe->vendor.SampleDue())
           {
             (void)ctx->probe->vendor.Sample(s3_tick);
+          }
+          if (ctx->slot_cycle_req != nullptr)
+          {
+            uint32_t cycles =
+                ctx->slot_cycle_req->exchange(0U, std::memory_order_acq_rel);
+            while (cycles-- > 0U)
+            {
+              ctx->radio->CycleSlot();
+            }
           }
           if (ctx->pair_req != nullptr &&
               ctx->pair_req->exchange(false, std::memory_order_acq_rel))
@@ -467,7 +487,7 @@ extern "C" void app_main(void)
           const bool radio_due =
               ctx->radio_event->exchange(false, std::memory_order_acq_rel) ||
               ctx->radio_tx->HasRx() || ctx->radio_tx->RecoveryPending() ||
-              ctx->radio->NeedsServiceNow() ||
+              ctx->radio->NeedsServiceNow() || ctx->radio->PendingPeerSave() ||
               static_cast<TickType_t>(now_tick - last_radio_tick) >=
                   kRadioHousekeepingTicks;
           if (radio_due)
@@ -487,7 +507,9 @@ extern "C" void app_main(void)
                   ? 0U
                   : (ctx->radio->InFlight() > 0U || ctx->radio->PairingActive()
                          ? Config::kRadioInFlightWaitMs
-                         : (radio_busy ? Config::kRadioPollWaitMs : UINT32_MAX));
+                         : ((radio_busy || ctx->radio->PendingPeerSave())
+                                ? Config::kRadioPollWaitMs
+                                : UINT32_MAX));
           ctx->probe->exec.Run(s3_tick, wait_ms, allow_usb_step);
         }
       },
@@ -599,12 +621,25 @@ extern "C" void app_main(void)
     struct PairButtonCtx
     {
       std::atomic<bool>* pair_req;
+      std::atomic<uint32_t>* slot_cycle_req;
       DapLink* dap;
     };
-    static PairButtonCtx pair_ctx{&radio_pair_req, &dap};
-    constexpr uint32_t pair_hold_ms = (Config::kPairButtonGpio == Config::kWifiButtonGpio)
-                                          ? Config::kLitePairMinHoldMs
-                                          : Config::kPairHoldMs;
+    static PairButtonCtx pair_ctx{&radio_pair_req, &radio_slot_cycle_req, &dap};
+    constexpr uint32_t pair_hold_ms =
+        (Config::kPairButtonGpio == Config::kWifiButtonGpio && !Config::kRadioMultiPeer)
+            ? Config::kLitePairMinHoldMs
+            : Config::kPairHoldMs;
+    constexpr uint32_t short_hold_ms =
+        Config::kRadioMultiPeer ? Config::kSlotShortPressMs : 0U;
+    auto on_short = [](void* c)
+    {
+      auto* bc = static_cast<PairButtonCtx*>(c);
+      if (bc->slot_cycle_req != nullptr)
+      {
+        bc->slot_cycle_req->fetch_add(1U, std::memory_order_acq_rel);
+        bc->dap->WakeStep(false);
+      }
+    };
     static HoldButton pair_hold(
         Config::kPairButtonGpio, pair_hold_ms,
         [](void* c)
@@ -613,7 +648,8 @@ extern "C" void app_main(void)
           bc->pair_req->store(true, std::memory_order_release);
           bc->dap->WakeStep(false);
         },
-        &pair_ctx);
+        &pair_ctx, short_hold_ms,
+        Config::kRadioMultiPeer ? static_cast<HoldButton::HoldFn>(on_short) : nullptr);
     if (pair_hold.Start(0))
     {
       button = &pair_hold;
@@ -645,6 +681,41 @@ extern "C" void app_main(void)
 #endif
   static StatusLed led(Config::kStatusLedGpio, Config::kStatusLedCount,
                        Config::kStatusLedPeak);
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  static StatusPanel panel(
+      led, probe.activity,
+      [](void*) -> RmlinkLedInput
+      {
+        RmlinkLedInput in{};
+        in.usb_inited = dap.IsInited();
+        in.restart_pending = RestartPending();
+        in.button_held = (button != nullptr && button->Held());
+        in.button_hold_ms =
+            (button != nullptr) ? static_cast<uint16_t>(button->HeldMs()) : 0U;
+#if CONFIG_XRDAP_MODE_RADIO
+        in.radio_mode = true;
+        in.pair_hold_ms = Config::kPairHoldMs;
+        const auto snap = radio_link.ReadStatusSnapshot();
+        in.role = static_cast<uint8_t>(snap.role);
+        in.role_setting = static_cast<uint8_t>(snap.role_setting);
+        in.pair_state = static_cast<uint8_t>(snap.pair_state);
+        in.remote_active = snap.remote_active;
+        in.host_wireless_active = snap.host_wireless_active;
+        in.active_slot = snap.active_slot;
+        in.valid_mask = snap.valid_mask;
+        in.online_mask = snap.online_mask;
+        in.slot_switch_seq = snap.slot_switch_seq;
+#else
+        in.radio_mode = false;
+        in.wifi_link =
+            ClassifyLink(LinkInputs{net_client.load(), in.usb_inited, WifiStaGetLink(),
+                                    in.restart_pending, in.button_held},
+                         false);
+#endif
+        return in;
+      },
+      nullptr);
+#else
   static StatusPanel panel(
       led, probe.activity,
       [](void*)
@@ -661,6 +732,7 @@ extern "C" void app_main(void)
 #endif
       },
       nullptr);
+#endif
   (void)panel.Start(0);
 
 #if !CONFIG_XRDAP_MODE_RADIO

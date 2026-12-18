@@ -282,6 +282,11 @@ IRAM_ATTR void EspRawTransceiver::HandlePromiscRx(void* buf,
   }
   else
   {
+    const int32_t rssi_raw = pkt->rx_ctrl.rssi;
+    const int8_t rssi_clamped = static_cast<int8_t>(
+        rssi_raw < -127 ? -127 : (rssi_raw > 0 ? 0 : rssi_raw));
+    last_peer_rssi_.store(rssi_clamped, std::memory_order_relaxed);
+
     // Deduplicate 802.11 hardware MAC retries on Retry bit.
     const uint16_t seq_ctrl =
         static_cast<uint16_t>(p[22]) | (static_cast<uint16_t>(p[23]) << 8);
@@ -507,6 +512,7 @@ void EspRawTransceiver::ResetRxStateLocked(bool enable)
   last_seq_ctrl_ = 0U;
   last_air_rssi_.store(-100, std::memory_order_relaxed);
   last_air_us_.store(-kRssiWindowUs - 1LL, std::memory_order_relaxed);
+  last_peer_rssi_.store(-128, std::memory_order_relaxed);
   if (enable)
   {
     rx_enabled_.store(true, std::memory_order_relaxed);

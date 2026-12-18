@@ -44,6 +44,7 @@ void HoldButton::Run()
     const uint32_t prev_held_ms = detector_.HeldMs();
     const bool fire = detector_.Update(pressed, kPollMs);
     held_.store(detector_.Held(), std::memory_order_relaxed);
+    held_ms_.store(detector_.HeldMs(), std::memory_order_relaxed);
     if (!pressed && on_short_ != nullptr && short_hold_ms_ > 0U &&
         prev_held_ms >= short_hold_ms_ && prev_held_ms < detector_.HoldMs())
     {

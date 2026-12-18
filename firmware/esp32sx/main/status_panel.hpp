@@ -12,6 +12,10 @@
 // not handled here.
 
 #include "link_state.hpp"
+#include "sdkconfig.h"
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+#include "rmlink_led.hpp"
+#endif
 #include "status_led.hpp"
 #include "xrdap/activity/dap_activity.hpp"
 
@@ -25,6 +29,9 @@ class StatusPanel
   /// 取一次输入，在刷新任务里调用，须可在任意任务调用 / Take the inputs once; called in
   /// the refresh task, so it must be callable from any task.
   using InputsFn = LinkInputs (*)(void* ctx);
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  using RmlinkInputsFn = RmlinkLedInput (*)(void* ctx);
+#endif
 
   /// @param led 状态灯 / Status light.
   /// @param dap DAP 活动来源 / DAP activity source.
@@ -35,6 +42,14 @@ class StatusPanel
       : led_(led), dap_(dap), inputs_(inputs), ctx_(ctx)
   {
   }
+
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  /// @brief XRLINK-S3 8 颗灯珠独立动画重载 / 8-LED animator overload for XRLINK-S3.
+  StatusPanel(StatusLed& led, const DapActivity& dap, RmlinkInputsFn inputs, void* ctx)
+      : led_(led), dap_(dap), rmlink_inputs_(inputs), ctx_(ctx)
+  {
+  }
+#endif
 
   /// @brief 在指定的核上启动刷新任务 / Start the refresh task on a core.
   /// @return 任务创建失败（内存不足）时返回 false，灯不亮 / False when the task could not
@@ -47,7 +62,10 @@ class StatusPanel
 
   StatusLed& led_;
   const DapActivity& dap_;
-  InputsFn inputs_;
+  InputsFn inputs_ = nullptr;
+#if CONFIG_XRDAP_BOARD_XRLINK_S3
+  RmlinkInputsFn rmlink_inputs_ = nullptr;
+#endif
   void* ctx_;
 };
 

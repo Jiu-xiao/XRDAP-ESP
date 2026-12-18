@@ -113,6 +113,8 @@ constexpr uint32_t kStatusLedPeak = 96U;
 constexpr int kWifiButtonGpio = 21;
 /// 无线配对按键，-1 表示无 / Radio pairing button (-1 if none).
 constexpr int kPairButtonGpio = -1;
+/// 仅 XRLINK-S3 启用 1 对多 8 槽配对表 / Enable 8-slot 1-to-N only on XRLINK-S3.
+constexpr bool kRadioMultiPeer = false;
 #elif CONFIG_XRDAP_BOARD_LITE
 /// SWCLK 引脚 / SWCLK pin.
 constexpr int kSwclkGpio = 37;
@@ -149,6 +151,8 @@ constexpr int kWifiButtonGpio = 21;
 /// pairing button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear
 /// Wi-Fi).
 constexpr int kPairButtonGpio = 21;
+/// 仅 XRLINK-S3 启用 1 对多 8 槽配对表 / Enable 8-slot 1-to-N only on XRLINK-S3.
+constexpr bool kRadioMultiPeer = false;
 #elif CONFIG_XRDAP_BOARD_XRLINK_S3
 /// SWCLK / TCK 引脚 / SWCLK / TCK pin.
 constexpr int kSwclkGpio = 4;
@@ -182,10 +186,12 @@ constexpr uint32_t kStatusLedPeak = 48U;
 /// Wi-Fi 清除按键（USER 键 GPIO21，低有效）/ Wi-Fi clear button (USER GPIO21, active
 /// low).
 constexpr int kWifiButtonGpio = 21;
-/// 无线配对按键（与 GPIO21 共用：按住 2~5 s 松开配对，按满 5 s 清除 Wi-Fi）/ Radio
-/// pairing button (shares GPIO21: hold 2-5 s and release to pair; hold 5 s to clear
-/// Wi-Fi).
+/// 无线配对按键（与 GPIO21 共用：短按切槽、按住 3 s 配对当前槽位）/ Radio pairing
+/// button (shares GPIO21: short-press cycles active slot, hold 3 s pairs into active
+/// slot).
 constexpr int kPairButtonGpio = 21;
+/// 仅 XRLINK-S3 启用 1 对多 8 槽配对表 / Enable 8-slot 1-to-N only on XRLINK-S3.
+constexpr bool kRadioMultiPeer = true;
 #else
 /// SWCLK 引脚 / SWCLK pin.
 constexpr int kSwclkGpio = 5;
@@ -225,6 +231,8 @@ constexpr uint32_t kStatusLedPeak = 96U;
 constexpr int kWifiButtonGpio = -1;
 /// 无线配对按键（DevKit BOOT 键 GPIO0）/ Radio pairing button (DevKit BOOT GPIO0).
 constexpr int kPairButtonGpio = 0;
+/// 仅 XRLINK-S3 启用 1 对多 8 槽配对表 / Enable 8-slot 1-to-N only on XRLINK-S3.
+constexpr bool kRadioMultiPeer = false;
 #endif
 
 /// 按住 Wi-Fi 清除按键多久才清除 / How long the Wi-Fi clear button must be held.
@@ -234,6 +242,8 @@ constexpr uint32_t kPairHoldMs = 3000;
 /// Lite 单按键共用时的短按配对窗口下限（2~5 s 松开触发配对）/ Minimum hold time before
 /// release triggers pairing on Lite shared button.
 constexpr uint32_t kLitePairMinHoldMs = 2000;
+/// USER 短按切槽消抖阈值（ms）/ Short-press slot-cycle threshold (ms).
+constexpr uint32_t kSlotShortPressMs = 50U;
 
 /// libxr 定时器任务优先级 / libxr timer task priority.
 constexpr unsigned kLibxrTimerPriority = 3;

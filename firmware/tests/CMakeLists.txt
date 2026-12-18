@@ -32,12 +32,14 @@ add_executable(xrdap_esp_tests
     test_wifi_posted.cpp
     test_dap_tcp.cpp
     test_link_state.cpp
+    test_rmlink_led.cpp
     test_timer_deadline.cpp
     test_serial_mux.cpp
     test_uart_router.cpp
     ${COMMON}/console/console_core.cpp
     ${COMMON}/net/wifi_command.cpp
-    ${COMMON}/probe/control_handler.cpp)
+    ${COMMON}/probe/control_handler.cpp
+    ${COMMON}/probe/rmlink_led.cpp)
 target_include_directories(xrdap_esp_tests PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${COMMON}/console

@@ -68,6 +68,11 @@ class EspRawTransceiver
   int Receive(uint8_t* out);
   LibXR::ErrorCode Tune(uint32_t frequency_hz);
   int16_t RssiInstant();
+  /// Return the latest valid peer packet RSSI (dBm), or -128 when none seen yet.
+  int8_t LastPeerRssi() const
+  {
+    return last_peer_rssi_.load(std::memory_order_relaxed);
+  }
   void PrepareSend() {}
 
   uint32_t TxPackets() const { return tx_packets_.load(std::memory_order_relaxed); }
@@ -145,6 +150,7 @@ class EspRawTransceiver
 
   std::atomic<int32_t> last_air_rssi_{-100};
   std::atomic<int64_t> last_air_us_{0};
+  std::atomic<int8_t> last_peer_rssi_{-128};
 
   std::atomic<uint32_t> tx_packets_{0U};
   std::atomic<uint32_t> tx_errors_{0U};
