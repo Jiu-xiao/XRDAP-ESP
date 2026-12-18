@@ -359,7 +359,8 @@ extern "C" void app_main(void)
     auto* rc = static_cast<RadioControlCtx*>(c);
     cfg = TargetUartService::CurrentConfig();
     flags = BuildUartStatusFlags(
-        TargetUartService::CdcDtr() || rc->radio->UartActive(),
+        TargetUartService::CdcDtr() || rc->radio->UartActive() ||
+            rc->radio->RemoteUartActive(),
         rc->radio->UartUseRemote(),
         rc->radio->UartUseRemote() && rc->radio->UartChannel().ConfigPending());
     return true;
@@ -379,7 +380,8 @@ extern "C" void app_main(void)
     }
     applied_cfg = req_cfg;
     flags = BuildUartStatusFlags(
-        TargetUartService::CdcDtr() || rc->radio->UartActive(),
+        TargetUartService::CdcDtr() || rc->radio->UartActive() ||
+            rc->radio->RemoteUartActive(),
         rc->radio->UartUseRemote(),
         rc->radio->UartUseRemote() && rc->radio->UartChannel().ConfigPending());
     return true;
