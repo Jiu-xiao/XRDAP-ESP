@@ -1,11 +1,37 @@
 [
   {
+    "id": "rmlink-s3",
+    "asset": "xrdap-rmlink-s3.bin",
+    "chip": "ESP32-S3",
+    "name": {
+      "zh": "RMLINK-S3（无线 Radio，出厂默认）",
+      "en": "RMLINK-S3 (Radio, factory default)"
+    },
+    "note": {
+      "zh": "按住 BOOT 插上电脑 USB（经内置 USB Serial/JTAG 进入下载口）烧录。电脑端 USB 主机支持 USER 短按切换 8 个配对槽位，主机/纯目标板供电远端均支持长按 USER 3 秒直接清槽或配对；串口固定 485/UART（GPIO43/44 TX/RX + GPIO45 收发使能）。",
+      "en": "Hold BOOT while plugging in USB (built-in USB Serial/JTAG download port) to flash. Host probe supports short-pressing USER to cycle 8 peer slots; both host and pure target-powered remote support holding USER for 3 s to clear an occupied slot or pair on an empty slot; UART uses GPIO43/44 with RS-485 DE on GPIO45."
+    }
+  },
+  {
+    "id": "rmlink-s3-wifi",
+    "asset": "xrdap-rmlink-s3-wifi.bin",
+    "chip": "ESP32-S3",
+    "name": {
+      "zh": "RMLINK-S3（单板 Wi-Fi STA）",
+      "en": "RMLINK-S3 (single-board Wi-Fi STA)"
+    },
+    "note": {
+      "zh": "按住 BOOT 插上电脑 USB 烧录。单板连接路由器热点并通过 TCP 3241/3242 提供无线 SWD、JTAG 与串口透传；用电脑端 xrdap wifi set/clear 配网。",
+      "en": "Hold BOOT while plugging in USB to flash. Single-board Wi-Fi STA mode for wireless SWD, JTAG, and UART bridge on TCP 3241/3242; configure Wi-Fi from the PC with xrdap wifi set/clear."
+    }
+  },
+  {
     "id": "esp32-s3",
     "asset": "xrdap-esp32-s3.bin",
     "chip": "ESP32-S3",
     "name": {
-      "zh": "ESP32-S3 开发板",
-      "en": "ESP32-S3 board"
+      "zh": "ESP32-S3 开发板（Wi-Fi）",
+      "en": "ESP32-S3 board (Wi-Fi)"
     },
     "note": {
       "zh": "插芯片原生 USB 口（D- GPIO19、D+ GPIO20）。连不上时按住 BOOT 插上 USB（或按住 BOOT 按一下 RST）进下载模式；BOOT 只用于下载，清除 Wi-Fi 用电脑端 xrdap wifi clear。",
@@ -13,16 +39,42 @@
     }
   },
   {
+    "id": "esp32-s3-radio",
+    "asset": "xrdap-esp32-s3-radio.bin",
+    "chip": "ESP32-S3",
+    "name": {
+      "zh": "ESP32-S3 开发板（点对点无线 Radio）",
+      "en": "ESP32-S3 board (point-to-point Radio)"
+    },
+    "note": {
+      "zh": "插芯片原生 USB 口（按住 BOOT 上电进入下载模式）。与另一块 Radio 探针（含 RMLINK-S3）1 对 1 无线配对使用；长按 BOOT 3 秒可与 RMLINK-S3 或另一块 S3 开发板配对。",
+      "en": "Use the native USB port (hold BOOT while plugging in USB for download mode). Pairs 1-to-1 over private Wi-Fi radio with another Radio probe (including RMLINK-S3); hold BOOT for 3 s to pair."
+    }
+  },
+  {
     "id": "esp32-s3-lite",
     "asset": "xrdap-esp32-s3-lite.bin",
     "chip": "ESP32-S3",
     "name": {
-      "zh": "无线 DAP Lite",
-      "en": "Wireless DAP Lite"
+      "zh": "无线 DAP Lite（Wi-Fi）",
+      "en": "Wireless DAP Lite (Wi-Fi)"
     },
     "note": {
       "zh": "按住 SW1 插上 USB，松开后烧录。",
       "en": "Hold SW1 while plugging in USB, release it, then flash."
+    }
+  },
+  {
+    "id": "esp32-s3-lite-radio",
+    "asset": "xrdap-esp32-s3-lite-radio.bin",
+    "chip": "ESP32-S3",
+    "name": {
+      "zh": "无线 DAP Lite（点对点无线 Radio）",
+      "en": "Wireless DAP Lite (point-to-point Radio)"
+    },
+    "note": {
+      "zh": "按住 SW1 插上 USB，松开后烧录；长按按键 3 秒配对。",
+      "en": "Hold SW1 while plugging in USB, release it, then flash; hold the button for 3 s to pair."
     }
   },
   {

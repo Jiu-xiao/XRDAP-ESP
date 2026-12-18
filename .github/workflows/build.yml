@@ -42,11 +42,28 @@ jobs:
           - dir: esp32sx
             target: esp32s3
             asset: xrdap-esp32-s3.bin
-          # “高速无线 DAP 调试器 Lite”板：S3 工程加上 sdkconfig.defaults.lite
+          - dir: esp32sx
+            target: esp32s3
+            asset: xrdap-esp32-s3-radio.bin
+            overlays: radio
+          # "高速无线 DAP 调试器 Lite"板：S3 工程加上 sdkconfig.defaults.lite
           - dir: esp32sx
             target: esp32s3
             asset: xrdap-esp32-s3-lite.bin
-            board: lite
+            overlays: lite
+          - dir: esp32sx
+            target: esp32s3
+            asset: xrdap-esp32-s3-lite-radio.bin
+            overlays: lite radio
+          # RMLINK-S3：出厂默认无线 Radio（8 槽 1 对多 + 8 颗状态灯），可选单板 Wi-Fi STA
+          - dir: esp32sx
+            target: esp32s3
+            asset: xrdap-rmlink-s3.bin
+            overlays: xrlink_s3 radio
+          - dir: esp32sx
+            target: esp32s3
+            asset: xrdap-rmlink-s3-wifi.bin
+            overlays: xrlink_s3
           # ESP32-S2 板：sdkconfig.defaults.esp32s2 按目标自动叠加
           - dir: esp32sx
             target: esp32s2
@@ -71,9 +88,9 @@ jobs:
           git config --global --add safe.directory '*'
           cd firmware/${{ matrix.dir }}
           defaults="sdkconfig.defaults"
-          if [ -n "${{ matrix.board }}" ]; then
-            defaults="$defaults;sdkconfig.defaults.${{ matrix.board }}"
-          fi
+          for ov in ${{ matrix.overlays }}; do
+            defaults="$defaults;sdkconfig.defaults.$ov"
+          done
           idf.py -D IDF_TARGET=${{ matrix.target }} -B build -D SDKCONFIG=build/sdkconfig \
             -D "SDKCONFIG_DEFAULTS=$defaults" build merge-bin
 
