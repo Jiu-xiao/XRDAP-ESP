@@ -23,6 +23,17 @@ class EspRawTransceiver
  public:
   using WakeFn = void (*)(void* ctx);
 
+  struct ChannelProfile
+  {
+    static constexpr uint8_t kScanFirst = 20U;  // Ch 1 (2412 MHz)
+    static constexpr uint8_t kScanLast = 140U;  // Ch 13 (2472 MHz)
+    static constexpr uint8_t kScanStep = 10U;   // 5 MHz (one point per Wi-Fi channel)
+    static constexpr uint8_t kScanPasses = 4U;
+    static constexpr uint32_t kSettleUs = 300U;
+    static constexpr uint32_t kDwellUs = 6'000U;  // 13 * 4 * 6.3 ms ~ 328 ms (< 1 s USB)
+    static constexpr uint8_t kBanSpan = 25U;      // +/-12 MHz: cover Ch +/-2 neighbors
+  };
+
   static constexpr uint16_t kMaxPayload = 1032U;
   static constexpr uint8_t kRingSize = 8U;
   static constexpr size_t kTxFrameCap = 24U + 6U + kMaxPayload + 2U;
@@ -57,8 +68,14 @@ class EspRawTransceiver
 
   uint32_t TxPackets() const { return tx_packets_.load(std::memory_order_relaxed); }
   uint32_t TxErrors() const { return tx_errors_.load(std::memory_order_relaxed); }
-  uint32_t TxFailStatus() const { return tx_fail_status_.load(std::memory_order_relaxed); }
-  uint32_t TxGuardStucks() const { return tx_guard_stucks_.load(std::memory_order_relaxed); }
+  uint32_t TxFailStatus() const
+  {
+    return tx_fail_status_.load(std::memory_order_relaxed);
+  }
+  uint32_t TxGuardStucks() const
+  {
+    return tx_guard_stucks_.load(std::memory_order_relaxed);
+  }
   uint32_t TxDoneMaxUs() const { return tx_done_max_us_.load(std::memory_order_relaxed); }
   uint32_t RxPackets() const { return rx_packets_.load(std::memory_order_relaxed); }
   uint32_t RxErrors() const { return rx_errors_.load(std::memory_order_relaxed); }
