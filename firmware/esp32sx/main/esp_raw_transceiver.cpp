@@ -37,7 +37,10 @@ EspRawTransceiver* s_instance = nullptr;
 
 wifi_phy_rate_t RateToPhy(Radio::Rate rate)
 {
-  return (rate == Radio::Rate::kLow) ? WIFI_PHY_RATE_MCS1_LGI : WIFI_PHY_RATE_MCS3_LGI;
+  // ESP32-S3 USB 1.1 FS tops out near 817 KiB/s, which MCS1_LGI (13 Mbps) already
+  // saturates with 0% close-range retries while outperforming MCS3 and MCS0 at range.
+  (void)rate;
+  return WIFI_PHY_RATE_MCS1_LGI;
 }
 
 constexpr uint16_t Crc16Entry(uint8_t byte)

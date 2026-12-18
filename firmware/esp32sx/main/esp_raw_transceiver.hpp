@@ -17,7 +17,7 @@ namespace XrDap
 {
 
 /// Raw 802.11 non-QoS Data + promiscuous RX transceiver for XRDAP-Core RadioLink on
-/// ESP32-S3 (`Rate::kHigh` = HT20 MCS3 LGI, `Rate::kLow` = HT20 MCS1 LGI).
+/// ESP32-S3 (fixed HT20 MCS1 LGI for both `Rate::kHigh` and `Rate::kLow`).
 class EspRawTransceiver
 {
  public:
@@ -101,9 +101,9 @@ class EspRawTransceiver
   bool wifi_inited_ = false;
   bool wifi_started_ = false;
   bool tx_recovery_pending_ = false;
-  wifi_phy_rate_t cur_rate_ = WIFI_PHY_RATE_MCS3_LGI;
+  wifi_phy_rate_t cur_rate_ = WIFI_PHY_RATE_MCS1_LGI;
   uint8_t cur_wifi_ch_ = 0U;
-  wifi_phy_rate_t recovery_rate_ = WIFI_PHY_RATE_MCS3_LGI;
+  wifi_phy_rate_t recovery_rate_ = WIFI_PHY_RATE_MCS1_LGI;
   uint8_t recovery_ch_ = 0U;
   int64_t recover_next_us_ = 0;
 
